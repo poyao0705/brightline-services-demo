@@ -871,7 +871,15 @@ function FragmentRow({
         className="cursor-pointer transition hover:bg-slate-50/90"
       >
         <th scope="row" className="px-5 py-3.5 font-semibold text-slate-900">
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle();
+            }}
+            className="flex w-full items-center gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-md"
+          >
             {isExpanded ? (
               <ChevronDown className="h-4 w-4 text-slate-400" />
             ) : (
@@ -883,7 +891,7 @@ function FragmentRow({
                 {rep.staffId}
               </span>
             </div>
-          </div>
+          </button>
         </th>
         <td className="px-4 py-3.5">
           <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">

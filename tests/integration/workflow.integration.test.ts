@@ -208,4 +208,98 @@ describe("CommissionService workflow integration (SQLite :memory:)", () => {
     });
     expect(submitted.run?.status).toBe("PENDING_MARK");
   });
+
+  it("blocks quarantined Deal ID collisions (BL-1050), case-insensitive duplicates (bl-1038), re-resolution, mismatched actions, and unapproved Xero exports", () => {
+    const initial = service.syncMonthlyRun();
+    const waratah = initial.exceptions.find((e) => e.type === "MISSING_DEAL_ID")!;
+    const bl1050 = initial.exceptions.find((e) => e.type === "MISSING_OWNER")!;
+    const autoCleaned = initial.exceptions.find((e) => e.severity === "AUTO_CLEANED")!;
+
+    // Export blocked while DRAFT
+    try {
+      service.exportXeroRun("RUN-2026-11");
+      expect.fail("Expected exportXeroRun to reject DRAFT run with 409");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CommissionServiceError);
+      expect((err as CommissionServiceError).statusCode).toBe(409);
+    }
+
+    // Quarantined Deal ID collision (BL-1050) -> 409
+    try {
+      service.resolveException(waratah.exceptionId, {
+        action: "ASSIGN_DEAL_ID",
+        dealId: "BL-1050",
+      });
+      expect.fail("Expected BL-1050 quarantined collision to throw 409");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CommissionServiceError);
+      expect((err as CommissionServiceError).statusCode).toBe(409);
+    }
+
+    // Case-insensitive Deal ID collision (bl-1038) -> 409
+    try {
+      service.resolveException(waratah.exceptionId, {
+        action: "ASSIGN_DEAL_ID",
+        dealId: "bl-1038",
+      });
+      expect.fail("Expected lowercase bl-1038 collision to throw 409");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CommissionServiceError);
+      expect((err as CommissionServiceError).statusCode).toBe(409);
+    }
+
+    // Action mismatched to exception type -> 400
+    try {
+      service.resolveException(bl1050.exceptionId, {
+        action: "EXCLUDE_DUPLICATE",
+      });
+      expect.fail("Expected mismatched action to throw 400");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CommissionServiceError);
+      expect((err as CommissionServiceError).statusCode).toBe(400);
+    }
+
+    // Already-resolved exception (AUTO_CLEANED or resolved Waratah) -> 409
+    try {
+      service.resolveException(autoCleaned.exceptionId, {
+        action: "EXCLUDE_ROW",
+      });
+      expect.fail("Expected resolving AUTO_CLEANED to throw 409");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CommissionServiceError);
+      expect((err as CommissionServiceError).statusCode).toBe(409);
+    }
+
+    // Resolve Waratah once, then attempting second ASSIGN_DEAL_ID throws 409 (no 500 or duplicate deal)
+    service.resolveException(waratah.exceptionId, {
+      action: "ASSIGN_DEAL_ID",
+      dealId: "BL-1064",
+    });
+    try {
+      service.resolveException(waratah.exceptionId, {
+        action: "ASSIGN_DEAL_ID",
+        dealId: "BL-1065",
+      });
+      expect.fail("Expected re-resolving Waratah to throw 409");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CommissionServiceError);
+      expect((err as CommissionServiceError).statusCode).toBe(409);
+    }
+    const bl1065 = sqlite.prepare("SELECT deal_id FROM deals WHERE deal_id = 'BL-1065'").get();
+    expect(bl1065).toBeUndefined();
+
+    // Export also blocked while PENDING_MARK
+    service.resolveException(bl1050.exceptionId, {
+      action: "ASSIGN_OWNER",
+      staffId: "REP-05",
+    });
+    service.transitionRunStatus("RUN-2026-11", { action: "SUBMIT_TO_MARK" });
+    try {
+      service.exportXeroRun("RUN-2026-11");
+      expect.fail("Expected exportXeroRun to reject PENDING_MARK run with 409");
+    } catch (err) {
+      expect(err).toBeInstanceOf(CommissionServiceError);
+      expect((err as CommissionServiceError).statusCode).toBe(409);
+    }
+  });
 });

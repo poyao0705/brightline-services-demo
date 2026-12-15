@@ -492,168 +492,197 @@ export function createCommissionService(
       policy,
     );
 
-    // Idempotent full reset & re-ingest for November demo run
-    clearRunTables();
+    // Idempotent full reset & re-ingest for November demo run (atomic transaction)
+    db.transaction(() => {
+      clearRunTables();
 
-    for (const rep of repsData.reps) {
-      db.insert(salesReps)
+      for (const rep of repsData.reps) {
+        db.insert(salesReps)
+          .values({
+            staffId: rep.staffId,
+            workEmail: rep.workEmail,
+            payrollName: rep.payrollName,
+            aliasesJson: JSON.stringify(rep.aliases),
+            hubspotOwnerId: rep.hubspotOwnerId,
+            xeroEmployeeId: rep.xeroEmployeeId,
+            slackUserId: rep.slackUserId,
+          })
+          .run();
+      }
+
+      for (const t of repsData.targets) {
+        db.insert(repTargets)
+          .values({
+            targetId: t.targetId,
+            staffId: t.staffId,
+            team: t.team,
+            monthlyTargetCents: t.monthlyTargetCents,
+            effectiveFrom: t.effectiveFrom,
+            effectiveTo: t.effectiveTo,
+            note: t.note,
+          })
+          .run();
+      }
+
+      for (const d of ingested.deals) {
+        db.insert(deals)
+          .values({
+            dealId: d.dealId,
+            clientName: d.clientName,
+            ownerStaffId: d.ownerStaffId,
+            coOwnerStaffId: d.coOwnerStaffId,
+            ownerSplitPct: d.ownerSplitPct,
+            splitConfirmed: d.splitConfirmed ? 1 : 0,
+            splitNote: d.splitNote,
+            closeDate: d.closeDate,
+            valueCents: d.valueCents,
+            stage: d.stage,
+            cancelledDate: d.cancelledDate,
+            clawbackRateOverride: d.clawbackRateOverride,
+            isExcluded: d.isExcluded ? 1 : 0,
+            exclusionReason: d.exclusionReason,
+          })
+          .run();
+      }
+
+      for (const inv of ingested.invoices) {
+        db.insert(invoices)
+          .values({
+            invoiceId: inv.invoiceId,
+            xeroInvoiceId: inv.xeroInvoiceId,
+            dealId: inv.dealId,
+            status: inv.status,
+            totalAmountCents: inv.totalAmountCents,
+            amountPaidCents: inv.amountPaidCents,
+            amountDueCents: inv.amountDueCents,
+            fullyPaidDate: inv.fullyPaidDate,
+          })
+          .run();
+      }
+
+      db.insert(payoutRuns)
         .values({
-          staffId: rep.staffId,
-          workEmail: rep.workEmail,
-          payrollName: rep.payrollName,
-          aliasesJson: JSON.stringify(rep.aliases),
-          hubspotOwnerId: rep.hubspotOwnerId,
-          xeroEmployeeId: rep.xeroEmployeeId,
-          slackUserId: rep.slackUserId,
-        })
-        .run();
-    }
-
-    for (const t of repsData.targets) {
-      db.insert(repTargets)
-        .values({
-          targetId: t.targetId,
-          staffId: t.staffId,
-          team: t.team,
-          monthlyTargetCents: t.monthlyTargetCents,
-          effectiveFrom: t.effectiveFrom,
-          effectiveTo: t.effectiveTo,
-          note: t.note,
-        })
-        .run();
-    }
-
-    for (const d of ingested.deals) {
-      db.insert(deals)
-        .values({
-          dealId: d.dealId,
-          clientName: d.clientName,
-          ownerStaffId: d.ownerStaffId,
-          coOwnerStaffId: d.coOwnerStaffId,
-          ownerSplitPct: d.ownerSplitPct,
-          splitConfirmed: d.splitConfirmed ? 1 : 0,
-          splitNote: d.splitNote,
-          closeDate: d.closeDate,
-          valueCents: d.valueCents,
-          stage: d.stage,
-          cancelledDate: d.cancelledDate,
-          clawbackRateOverride: d.clawbackRateOverride,
-          isExcluded: d.isExcluded ? 1 : 0,
-          exclusionReason: d.exclusionReason,
-        })
-        .run();
-    }
-
-    for (const inv of ingested.invoices) {
-      db.insert(invoices)
-        .values({
-          invoiceId: inv.invoiceId,
-          xeroInvoiceId: inv.xeroInvoiceId,
-          dealId: inv.dealId,
-          status: inv.status,
-          totalAmountCents: inv.totalAmountCents,
-          amountPaidCents: inv.amountPaidCents,
-          amountDueCents: inv.amountDueCents,
-          fullyPaidDate: inv.fullyPaidDate,
-        })
-        .run();
-    }
-
-    db.insert(payoutRuns)
-      .values({
-        runId: DEFAULT_RUN_ID,
-        periodMonth: DEFAULT_PERIOD_MONTH,
-        policyVersion: policy.version,
-        status: "DRAFT",
-        markFeedback: null,
-        approvedByMark: null,
-        approvedByKaren: null,
-        createdAt: new Date().toISOString(),
-      })
-      .run();
-
-    for (const ex of ingested.exceptions) {
-      db.insert(runExceptions)
-        .values({
-          exceptionId: ex.exceptionId,
           runId: DEFAULT_RUN_ID,
-          severity: ex.severity,
-          type: ex.type,
-          status: ex.status,
-          dealId: ex.dealId,
-          sourceRowRef: ex.sourceRowRef,
-          title: ex.title,
-          description: ex.description,
-          rawPayloadJson: JSON.stringify(ex.rawPayload),
-          resolutionAction: ex.severity === "AUTO_CLEANED" ? "AUTO" : null,
-          resolutionNote: null,
-          syncBackToSource: 0,
-          resolvedAt:
-            ex.severity === "AUTO_CLEANED" ? new Date().toISOString() : null,
+          periodMonth: DEFAULT_PERIOD_MONTH,
+          policyVersion: policy.version,
+          status: "DRAFT",
+          markFeedback: null,
+          approvedByMark: null,
+          approvedByKaren: null,
+          createdAt: new Date().toISOString(),
         })
         .run();
-    }
 
-    persistCalculation(DEFAULT_RUN_ID, DEFAULT_PERIOD_MONTH);
+      for (const ex of ingested.exceptions) {
+        db.insert(runExceptions)
+          .values({
+            exceptionId: ex.exceptionId,
+            runId: DEFAULT_RUN_ID,
+            severity: ex.severity,
+            type: ex.type,
+            status: ex.status,
+            dealId: ex.dealId,
+            sourceRowRef: ex.sourceRowRef,
+            title: ex.title,
+            description: ex.description,
+            rawPayloadJson: JSON.stringify(ex.rawPayload),
+            resolutionAction: ex.severity === "AUTO_CLEANED" ? "AUTO" : null,
+            resolutionNote: null,
+            syncBackToSource: 0,
+            resolvedAt:
+              ex.severity === "AUTO_CLEANED" ? new Date().toISOString() : null,
+          })
+          .run();
+      }
+
+      persistCalculation(DEFAULT_RUN_ID, DEFAULT_PERIOD_MONTH);
+    });
     return getCurrentRunView();
   }
+
+  const ACTION_ALLOWED_TYPES: Record<
+    ResolveExceptionInput["action"],
+    ExceptionType[]
+  > = {
+    ASSIGN_OWNER: ["MISSING_OWNER"],
+    ASSIGN_DEAL_ID: ["MISSING_DEAL_ID"],
+    EXCLUDE_ROW: ["MISSING_OWNER", "MISSING_DEAL_ID"],
+    EXCLUDE_DUPLICATE: ["SUSPECTED_DUPLICATE"],
+    KEEP_BOTH: ["SUSPECTED_DUPLICATE"],
+    FIX_DATE: ["DATE_SWAP"],
+    CONFIRM_OUT_OF_PERIOD: ["DATE_SWAP"],
+    SET_SPLIT: ["UNCONFIRMED_SPLIT"],
+    SET_CLAWBACK_RATE: ["CLAWBACK_RATE_CHECK"],
+  };
 
   function resolveException(
     exceptionId: string,
     payload: ResolveExceptionInput,
   ): RunView {
     const parsed = ResolveExceptionSchema.parse(payload);
-    const existing = db
-      .select()
-      .from(runExceptions)
-      .where(eq(runExceptions.exceptionId, exceptionId))
-      .get();
 
-    if (!existing) {
-      throw new CommissionServiceError(
-        `Exception ${exceptionId} not found`,
-        404,
-      );
-    }
+    db.transaction(() => {
+      const existing = db
+        .select()
+        .from(runExceptions)
+        .where(eq(runExceptions.exceptionId, exceptionId))
+        .get();
 
-    const run = ensureDraftRun(existing.runId);
-    const raw = JSON.parse(existing.rawPayloadJson) as Record<string, unknown>;
-    const now = new Date().toISOString();
-    let syncBack = 0;
-    let resolvedDealId = existing.dealId;
-    let newStatus: ExceptionStatus = "RESOLVED";
+      if (!existing) {
+        throw new CommissionServiceError(
+          `Exception ${exceptionId} not found`,
+          404,
+        );
+      }
 
-    switch (parsed.action) {
-      case "ASSIGN_OWNER": {
-        if (existing.type !== "MISSING_OWNER") {
-          throw new CommissionServiceError(
-            "ASSIGN_OWNER is only valid for MISSING_OWNER exceptions",
-            400,
-          );
-        }
-        const rep = db
-          .select()
-          .from(salesReps)
-          .where(eq(salesReps.staffId, parsed.staffId))
-          .get();
-        if (!rep) {
-          throw new CommissionServiceError(
-            `Sales rep ${parsed.staffId} not found`,
-            400,
-          );
-        }
-        const dealId = String(raw.dealId);
-        const alreadyDeal = db
-          .select()
-          .from(deals)
-          .where(eq(deals.dealId, dealId))
-          .get();
-        if (alreadyDeal) {
-          db.update(deals)
-            .set({ ownerStaffId: parsed.staffId })
+      const run = ensureDraftRun(existing.runId);
+
+      if (existing.status !== "OPEN") {
+        throw new CommissionServiceError(
+          `Exception ${exceptionId} is already ${existing.status}`,
+          409,
+        );
+      }
+
+      const allowedTypes = ACTION_ALLOWED_TYPES[parsed.action];
+      if (!allowedTypes.includes(existing.type as ExceptionType)) {
+        throw new CommissionServiceError(
+          `Action ${parsed.action} is not valid for ${existing.type} exceptions`,
+          400,
+        );
+      }
+
+      const raw = JSON.parse(existing.rawPayloadJson) as Record<string, unknown>;
+      const now = new Date().toISOString();
+      let syncBack = 0;
+      let resolvedDealId = existing.dealId;
+      let newStatus: ExceptionStatus = "RESOLVED";
+
+      switch (parsed.action) {
+        case "ASSIGN_OWNER": {
+          const rep = db
+            .select()
+            .from(salesReps)
+            .where(eq(salesReps.staffId, parsed.staffId))
+            .get();
+          if (!rep) {
+            throw new CommissionServiceError(
+              `Sales rep ${parsed.staffId} not found`,
+              400,
+            );
+          }
+          const dealId = String(raw.dealId);
+          const alreadyDeal = db
+            .select()
+            .from(deals)
             .where(eq(deals.dealId, dealId))
-            .run();
-        } else {
+            .get();
+          if (alreadyDeal) {
+            throw new CommissionServiceError(
+              `Deal ID ${dealId} already exists in ledger`,
+              409,
+            );
+          }
           db.insert(deals)
             .values({
               dealId,
@@ -688,200 +717,196 @@ export function createCommissionService(
               })
               .run();
           }
-        }
-        resolvedDealId = dealId;
-        syncBack = 1;
-        break;
-      }
-
-      case "ASSIGN_DEAL_ID": {
-        if (existing.type !== "MISSING_DEAL_ID") {
-          throw new CommissionServiceError(
-            "ASSIGN_DEAL_ID is only valid for MISSING_DEAL_ID exceptions",
-            400,
-          );
-        }
-        const conflict = db
-          .select()
-          .from(deals)
-          .where(eq(deals.dealId, parsed.dealId))
-          .get();
-        if (conflict) {
-          throw new CommissionServiceError(
-            `Deal ID ${parsed.dealId} already exists`,
-            409,
-          );
-        }
-        const ownerStaffId = String(raw.ownerStaffId ?? "");
-        if (!ownerStaffId) {
-          throw new CommissionServiceError(
-            "Quarantined row has no valid owner staff ID",
-            400,
-          );
+          resolvedDealId = dealId;
+          syncBack = 1;
+          break;
         }
 
-        db.insert(deals)
-          .values({
-            dealId: parsed.dealId,
-            clientName: String(raw.clientName),
-            ownerStaffId,
-            coOwnerStaffId: (raw.coOwnerStaffId as string | null) ?? null,
-            ownerSplitPct: raw.coOwnerStaffId ? 50 : 100,
-            splitConfirmed: raw.coOwnerStaffId ? 0 : 1,
-            splitNote: null,
-            closeDate: String(raw.closeDate),
-            valueCents: Number(raw.valueCents),
-            stage: String(raw.stage),
-            cancelledDate: null,
-            clawbackRateOverride: null,
-            isExcluded: 0,
-            exclusionReason: null,
-          })
-          .run();
+        case "ASSIGN_DEAL_ID": {
+          const candidateLower = parsed.dealId.toLowerCase();
+          const dealConflict = db
+            .select({ dealId: deals.dealId })
+            .from(deals)
+            .all()
+            .find((d) => d.dealId.toLowerCase() === candidateLower);
+          const quarantinedConflict = db
+            .select({
+              exceptionId: runExceptions.exceptionId,
+              dealId: runExceptions.dealId,
+            })
+            .from(runExceptions)
+            .where(eq(runExceptions.runId, run.runId))
+            .all()
+            .find(
+              (e) =>
+                e.exceptionId !== exceptionId &&
+                e.dealId !== null &&
+                e.dealId.toLowerCase() === candidateLower,
+            );
 
-        const rawInv = raw.invoice as RawXeroInvoice | null;
-        if (rawInv) {
-          db.insert(invoices)
+          if (dealConflict || quarantinedConflict) {
+            throw new CommissionServiceError(
+              `Deal ID ${parsed.dealId} already exists`,
+              409,
+            );
+          }
+
+          const ownerStaffId = String(raw.ownerStaffId ?? "");
+          if (!ownerStaffId) {
+            throw new CommissionServiceError(
+              "Quarantined row has no valid owner staff ID",
+              400,
+            );
+          }
+
+          db.insert(deals)
             .values({
-              invoiceId: rawInv.invoiceId,
-              xeroInvoiceId: rawInv.xeroInvoiceId,
               dealId: parsed.dealId,
-              status: rawInv.status,
-              totalAmountCents: rawInv.totalAmountCents,
-              amountPaidCents: rawInv.amountPaidCents,
-              amountDueCents: rawInv.amountDueCents,
-              fullyPaidDate: rawInv.fullyPaidDate,
+              clientName: String(raw.clientName),
+              ownerStaffId,
+              coOwnerStaffId: (raw.coOwnerStaffId as string | null) ?? null,
+              ownerSplitPct: raw.coOwnerStaffId ? 50 : 100,
+              splitConfirmed: raw.coOwnerStaffId ? 0 : 1,
+              splitNote: null,
+              closeDate: String(raw.closeDate),
+              valueCents: Number(raw.valueCents),
+              stage: String(raw.stage),
+              cancelledDate: null,
+              clawbackRateOverride: null,
+              isExcluded: 0,
+              exclusionReason: null,
             })
             .run();
-        }
-        resolvedDealId = parsed.dealId;
-        syncBack = 1;
-        break;
-      }
 
-      case "EXCLUDE_ROW": {
-        // Quarantined row stays out of deals; simply mark exception resolved
-        if (existing.dealId) {
-          const maybeDeal = db
-            .select()
-            .from(deals)
-            .where(eq(deals.dealId, existing.dealId))
-            .get();
-          if (maybeDeal) {
-            db.update(deals)
-              .set({
-                isExcluded: 1,
-                exclusionReason: parsed.note ?? "Excluded by Finance",
+          const rawInv = raw.invoice as RawXeroInvoice | null;
+          if (rawInv) {
+            db.insert(invoices)
+              .values({
+                invoiceId: rawInv.invoiceId,
+                xeroInvoiceId: rawInv.xeroInvoiceId,
+                dealId: parsed.dealId,
+                status: rawInv.status,
+                totalAmountCents: rawInv.totalAmountCents,
+                amountPaidCents: rawInv.amountPaidCents,
+                amountDueCents: rawInv.amountDueCents,
+                fullyPaidDate: rawInv.fullyPaidDate,
               })
+              .run();
+          }
+          resolvedDealId = parsed.dealId;
+          syncBack = 1;
+          break;
+        }
+
+        case "EXCLUDE_ROW": {
+          // Quarantined row stays out of deals; simply mark exception resolved
+          break;
+        }
+
+        case "EXCLUDE_DUPLICATE": {
+          if (!existing.dealId) {
+            throw new CommissionServiceError("Exception has no deal ID", 400);
+          }
+          const dupOf = String(raw.duplicateOfDealId ?? "existing deal");
+          db.update(deals)
+            .set({
+              isExcluded: 1,
+              exclusionReason:
+                parsed.note ?? `Excluded as duplicate of ${dupOf}`,
+            })
+            .where(eq(deals.dealId, existing.dealId))
+            .run();
+          syncBack = 1;
+          break;
+        }
+
+        case "KEEP_BOTH": {
+          if (existing.dealId) {
+            db.update(deals)
+              .set({ isExcluded: 0, exclusionReason: null })
               .where(eq(deals.dealId, existing.dealId))
               .run();
           }
+          newStatus = "ACKNOWLEDGED";
+          break;
         }
-        break;
-      }
 
-      case "EXCLUDE_DUPLICATE": {
-        if (!existing.dealId) {
-          throw new CommissionServiceError("Exception has no deal ID", 400);
-        }
-        const dupOf = String(raw.duplicateOfDealId ?? "existing deal");
-        db.update(deals)
-          .set({
-            isExcluded: 1,
-            exclusionReason:
-              parsed.note ?? `Excluded as duplicate of ${dupOf}`,
-          })
-          .where(eq(deals.dealId, existing.dealId))
-          .run();
-        syncBack = 1;
-        break;
-      }
-
-      case "KEEP_BOTH": {
-        if (existing.dealId) {
+        case "FIX_DATE": {
+          if (!existing.dealId) {
+            throw new CommissionServiceError("Exception has no deal ID", 400);
+          }
           db.update(deals)
-            .set({ isExcluded: 0, exclusionReason: null })
+            .set({
+              closeDate: parsed.fixedDate,
+              isExcluded: 0,
+              exclusionReason: null,
+            })
             .where(eq(deals.dealId, existing.dealId))
             .run();
+          syncBack = 1;
+          break;
         }
-        newStatus = "ACKNOWLEDGED";
-        break;
+
+        case "CONFIRM_OUT_OF_PERIOD": {
+          if (!existing.dealId) {
+            throw new CommissionServiceError("Exception has no deal ID", 400);
+          }
+          db.update(deals)
+            .set({
+              isExcluded: 1,
+              exclusionReason:
+                parsed.note ??
+                `Confirmed close date ${String(raw.isoDate)} is outside ${run.periodMonth}`,
+            })
+            .where(eq(deals.dealId, existing.dealId))
+            .run();
+          break;
+        }
+
+        case "SET_SPLIT": {
+          if (!existing.dealId) {
+            throw new CommissionServiceError("Exception has no deal ID", 400);
+          }
+          db.update(deals)
+            .set({
+              ownerSplitPct: parsed.ownerSplitPct,
+              splitConfirmed: 1,
+              splitNote:
+                parsed.note ??
+                `Confirmed ${parsed.ownerSplitPct}/${100 - parsed.ownerSplitPct} by Finance`,
+            })
+            .where(eq(deals.dealId, existing.dealId))
+            .run();
+          break;
+        }
+
+        case "SET_CLAWBACK_RATE": {
+          if (!existing.dealId) {
+            throw new CommissionServiceError("Exception has no deal ID", 400);
+          }
+          db.update(deals)
+            .set({ clawbackRateOverride: parsed.rate })
+            .where(eq(deals.dealId, existing.dealId))
+            .run();
+          break;
+        }
       }
 
-      case "FIX_DATE": {
-        if (!existing.dealId) {
-          throw new CommissionServiceError("Exception has no deal ID", 400);
-        }
-        db.update(deals)
-          .set({
-            closeDate: parsed.fixedDate,
-            isExcluded: 0,
-            exclusionReason: null,
-          })
-          .where(eq(deals.dealId, existing.dealId))
-          .run();
-        syncBack = 1;
-        break;
-      }
+      db.update(runExceptions)
+        .set({
+          status: newStatus,
+          dealId: resolvedDealId,
+          resolutionAction: parsed.action,
+          resolutionNote: parsed.note ?? null,
+          syncBackToSource: syncBack,
+          resolvedAt: now,
+        })
+        .where(eq(runExceptions.exceptionId, exceptionId))
+        .run();
 
-      case "CONFIRM_OUT_OF_PERIOD": {
-        if (!existing.dealId) {
-          throw new CommissionServiceError("Exception has no deal ID", 400);
-        }
-        db.update(deals)
-          .set({
-            isExcluded: 1,
-            exclusionReason:
-              parsed.note ??
-              `Confirmed close date ${String(raw.isoDate)} is outside ${run.periodMonth}`,
-          })
-          .where(eq(deals.dealId, existing.dealId))
-          .run();
-        break;
-      }
+      persistCalculation(run.runId, run.periodMonth);
+    });
 
-      case "SET_SPLIT": {
-        if (!existing.dealId) {
-          throw new CommissionServiceError("Exception has no deal ID", 400);
-        }
-        db.update(deals)
-          .set({
-            ownerSplitPct: parsed.ownerSplitPct,
-            splitConfirmed: 1,
-            splitNote:
-              parsed.note ??
-              `Confirmed ${parsed.ownerSplitPct}/${100 - parsed.ownerSplitPct} by Finance`,
-          })
-          .where(eq(deals.dealId, existing.dealId))
-          .run();
-        break;
-      }
-
-      case "SET_CLAWBACK_RATE": {
-        if (!existing.dealId) {
-          throw new CommissionServiceError("Exception has no deal ID", 400);
-        }
-        db.update(deals)
-          .set({ clawbackRateOverride: parsed.rate })
-          .where(eq(deals.dealId, existing.dealId))
-          .run();
-        break;
-      }
-    }
-
-    db.update(runExceptions)
-      .set({
-        status: newStatus,
-        dealId: resolvedDealId,
-        resolutionAction: parsed.action,
-        resolutionNote: parsed.note ?? null,
-        syncBackToSource: syncBack,
-        resolvedAt: now,
-      })
-      .where(eq(runExceptions.exceptionId, exceptionId))
-      .run();
-
-    persistCalculation(run.runId, run.periodMonth);
     return getCurrentRunView();
   }
 
@@ -890,55 +915,62 @@ export function createCommissionService(
     payload: UpdateDealSplitInput,
   ): RunView {
     const parsed = UpdateDealSplitSchema.parse(payload);
-    const run = ensureDraftRun(DEFAULT_RUN_ID);
-    const deal = db.select().from(deals).where(eq(deals.dealId, dealId)).get();
-    if (!deal) {
-      throw new CommissionServiceError(`Deal ${dealId} not found`, 404);
-    }
-    if (!deal.coOwnerStaffId) {
-      throw new CommissionServiceError(
-        `Deal ${dealId} has no co-owner and cannot be split`,
-        400,
-      );
-    }
+    db.transaction(() => {
+      const run = ensureDraftRun(DEFAULT_RUN_ID);
+      const deal = db
+        .select()
+        .from(deals)
+        .where(eq(deals.dealId, dealId))
+        .get();
+      if (!deal) {
+        throw new CommissionServiceError(`Deal ${dealId} not found`, 404);
+      }
+      if (!deal.coOwnerStaffId) {
+        throw new CommissionServiceError(
+          `Deal ${dealId} has no co-owner and cannot be split`,
+          400,
+        );
+      }
 
-    db.update(deals)
-      .set({
-        ownerSplitPct: parsed.ownerSplitPct,
-        splitConfirmed: 1,
-        splitNote:
-          parsed.note ??
-          `Updated to ${parsed.ownerSplitPct}/${100 - parsed.ownerSplitPct} by Finance`,
-      })
-      .where(eq(deals.dealId, dealId))
-      .run();
-
-    // Mark matching UNCONFIRMED_SPLIT warning as resolved if still open
-    const openSplitWarn = db
-      .select()
-      .from(runExceptions)
-      .where(eq(runExceptions.dealId, dealId))
-      .all()
-      .find((e) => e.type === "UNCONFIRMED_SPLIT" && e.status === "OPEN");
-    if (openSplitWarn) {
-      db.update(runExceptions)
+      db.update(deals)
         .set({
-          status: "RESOLVED",
-          resolutionAction: "SET_SPLIT",
-          resolutionNote: parsed.note ?? null,
-          resolvedAt: new Date().toISOString(),
+          ownerSplitPct: parsed.ownerSplitPct,
+          splitConfirmed: 1,
+          splitNote:
+            parsed.note ??
+            `Updated to ${parsed.ownerSplitPct}/${100 - parsed.ownerSplitPct} by Finance`,
         })
-        .where(eq(runExceptions.exceptionId, openSplitWarn.exceptionId))
+        .where(eq(deals.dealId, dealId))
         .run();
-    }
 
-    persistCalculation(run.runId, run.periodMonth);
+      const openSplitWarn = db
+        .select()
+        .from(runExceptions)
+        .where(eq(runExceptions.dealId, dealId))
+        .all()
+        .find((e) => e.type === "UNCONFIRMED_SPLIT" && e.status === "OPEN");
+      if (openSplitWarn) {
+        db.update(runExceptions)
+          .set({
+            status: "RESOLVED",
+            resolutionAction: "SET_SPLIT",
+            resolutionNote: parsed.note ?? null,
+            resolvedAt: new Date().toISOString(),
+          })
+          .where(eq(runExceptions.exceptionId, openSplitWarn.exceptionId))
+          .run();
+      }
+
+      persistCalculation(run.runId, run.periodMonth);
+    });
     return getCurrentRunView();
   }
 
   function recalculateRun(runId: string): RunView {
-    const run = ensureDraftRun(runId);
-    persistCalculation(run.runId, run.periodMonth);
+    db.transaction(() => {
+      const run = ensureDraftRun(runId);
+      persistCalculation(run.runId, run.periodMonth);
+    });
     return getCurrentRunView();
   }
 
@@ -947,90 +979,92 @@ export function createCommissionService(
     payload: TransitionRunStatusInput,
   ): RunView {
     const parsed = TransitionRunStatusSchema.parse(payload);
-    const run = readRun(runId);
-    if (!run) {
-      throw new CommissionServiceError(`Payout run ${runId} not found`, 404);
-    }
-
-    const now = new Date().toISOString();
-
-    switch (parsed.action) {
-      case "SUBMIT_TO_MARK": {
-        if (run.status !== "DRAFT") {
-          throw new CommissionServiceError(
-            `Only DRAFT runs can be submitted to Mark (current: ${run.status})`,
-            409,
-          );
-        }
-        const openBlockers = readExceptions(runId).filter(
-          (e) => e.severity === "BLOCKER" && e.status === "OPEN",
-        );
-        if (openBlockers.length > 0) {
-          throw new CommissionServiceError(
-            `Cannot submit to Mark: ${openBlockers.length} open blocker(s) must be resolved first`,
-            409,
-          );
-        }
-        persistCalculation(run.runId, run.periodMonth);
-        db.update(payoutRuns)
-          .set({ status: "PENDING_MARK", markFeedback: null })
-          .where(eq(payoutRuns.runId, runId))
-          .run();
-        break;
+    db.transaction(() => {
+      const run = readRun(runId);
+      if (!run) {
+        throw new CommissionServiceError(`Payout run ${runId} not found`, 404);
       }
 
-      case "MARK_APPROVE": {
-        if (run.status !== "PENDING_MARK") {
-          throw new CommissionServiceError(
-            `Only PENDING_MARK runs can be approved by Mark (current: ${run.status})`,
-            409,
-          );
-        }
-        db.update(payoutRuns)
-          .set({
-            status: "APPROVED",
-            approvedByMark: `Mark Ellis @ ${now}`,
-            markFeedback: null,
-          })
-          .where(eq(payoutRuns.runId, runId))
-          .run();
-        break;
-      }
+      const now = new Date().toISOString();
 
-      case "MARK_REQUEST_UPDATE": {
-        if (run.status !== "PENDING_MARK") {
-          throw new CommissionServiceError(
-            `Only PENDING_MARK runs can be returned for update (current: ${run.status})`,
-            409,
+      switch (parsed.action) {
+        case "SUBMIT_TO_MARK": {
+          if (run.status !== "DRAFT") {
+            throw new CommissionServiceError(
+              `Only DRAFT runs can be submitted to Mark (current: ${run.status})`,
+              409,
+            );
+          }
+          const openBlockers = readExceptions(runId).filter(
+            (e) => e.severity === "BLOCKER" && e.status === "OPEN",
           );
+          if (openBlockers.length > 0) {
+            throw new CommissionServiceError(
+              `Cannot submit to Mark: ${openBlockers.length} open blocker(s) must be resolved first`,
+              409,
+            );
+          }
+          persistCalculation(run.runId, run.periodMonth);
+          db.update(payoutRuns)
+            .set({ status: "PENDING_MARK", markFeedback: null })
+            .where(eq(payoutRuns.runId, runId))
+            .run();
+          break;
         }
-        db.update(payoutRuns)
-          .set({
-            status: "DRAFT",
-            markFeedback: parsed.feedback,
-          })
-          .where(eq(payoutRuns.runId, runId))
-          .run();
-        break;
-      }
 
-      case "KAREN_FINALIZE": {
-        if (run.status !== "APPROVED") {
-          throw new CommissionServiceError(
-            `Only APPROVED runs can be finalized to PAID (current: ${run.status})`,
-            409,
-          );
+        case "MARK_APPROVE": {
+          if (run.status !== "PENDING_MARK") {
+            throw new CommissionServiceError(
+              `Only PENDING_MARK runs can be approved by Mark (current: ${run.status})`,
+              409,
+            );
+          }
+          db.update(payoutRuns)
+            .set({
+              status: "APPROVED",
+              approvedByMark: `Mark Ellis @ ${now}`,
+              markFeedback: null,
+            })
+            .where(eq(payoutRuns.runId, runId))
+            .run();
+          break;
         }
-        db.update(payoutRuns)
-          .set({
-            status: "PAID",
-            approvedByKaren: `Karen Doyle @ ${now}`,
-          })
-          .where(eq(payoutRuns.runId, runId))
-          .run();
-        break;
+
+        case "MARK_REQUEST_UPDATE": {
+          if (run.status !== "PENDING_MARK") {
+            throw new CommissionServiceError(
+              `Only PENDING_MARK runs can be returned for update (current: ${run.status})`,
+              409,
+            );
+          }
+          db.update(payoutRuns)
+            .set({
+              status: "DRAFT",
+              markFeedback: parsed.feedback,
+            })
+            .where(eq(payoutRuns.runId, runId))
+            .run();
+          break;
+        }
+
+        case "KAREN_FINALIZE": {
+          if (run.status !== "APPROVED") {
+            throw new CommissionServiceError(
+              `Only APPROVED runs can be finalized to PAID (current: ${run.status})`,
+              409,
+            );
+          }
+          db.update(payoutRuns)
+            .set({
+              status: "PAID",
+              approvedByKaren: `Karen Doyle @ ${now}`,
+            })
+            .where(eq(payoutRuns.runId, runId))
+            .run();
+          break;
+        }
       }
-    }
+    });
 
     return getCurrentRunView();
   }
@@ -1039,6 +1073,12 @@ export function createCommissionService(
     const run = readRun(runId);
     if (!run) {
       throw new CommissionServiceError(`Payout run ${runId} not found`, 404);
+    }
+    if (run.status !== "APPROVED" && run.status !== "PAID") {
+      throw new CommissionServiceError(
+        `Xero Payroll export requires Mark's approval first (current status: ${run.status})`,
+        409,
+      );
     }
     const { policy } = loadPolicy();
     const repList = readReps();
@@ -1066,7 +1106,9 @@ export function createCommissionService(
   }
 
   function resetDemo(): RunView {
-    clearRunTables();
+    db.transaction(() => {
+      clearRunTables();
+    });
     return getCurrentRunView();
   }
 

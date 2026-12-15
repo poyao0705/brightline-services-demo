@@ -50,7 +50,13 @@ describe("Next.js REST API routes", () => {
     expect(synced.run.runId).toBe("RUN-2026-11");
     expect(synced.openBlockerCount).toBe(2);
 
-    // 3. Blocker gate -> 409
+    // 3. Blocker gate -> 409; Xero export while DRAFT -> 409
+    const rDraftExport = await getExport(
+      jsonReq("http://localhost/api/runs/RUN-2026-11/export?format=csv", "GET"),
+      { params: Promise.resolve({ id: "RUN-2026-11" }) },
+    );
+    expect(rDraftExport.status).toBe(409);
+
     const rBlocked = await postStatus(
       jsonReq("http://localhost/api/runs/RUN-2026-11/status", "POST", {
         action: "SUBMIT_TO_MARK",

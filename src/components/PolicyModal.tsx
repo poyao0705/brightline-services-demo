@@ -41,6 +41,7 @@ export function PolicyModal({
         onClose();
       }}
       onClick={(e) => {
+        if (e.detail === 0) return;
         const dialog = dialogRef.current;
         if (!dialog) return;
         const rect = dialog.getBoundingClientRect();
