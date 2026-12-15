@@ -35,9 +35,6 @@ function loadFixtures() {
     opsCancellations: JSON.parse(
       fs.readFileSync(path.join(mockDir, "ops_cancellations.json"), "utf8"),
     ),
-    slackSplits: JSON.parse(
-      fs.readFileSync(path.join(mockDir, "slack_splits.json"), "utf8"),
-    ),
   };
 }
 
@@ -291,7 +288,7 @@ describe("calculatePayoutRun core rules", () => {
     expect(summary.carryForwardClawbackCents).toBe(37_000);
   });
 
-  it("matches exact Brightline Nov 2026 golden totals before and after Karen's fixes", () => {
+  it("matches exact Brightline Nov 2026 golden totals with policy.yaml 50/50 splits (and reacts to policy.yaml split changes)", () => {
     const f = loadFixtures();
     const ingested = ingestMonthlySources(
       {
@@ -301,7 +298,6 @@ describe("calculatePayoutRun core rules", () => {
         reps: f.reps,
         octoberRollovers: f.octoberRollovers,
         opsCancellations: f.opsCancellations,
-        slackSplits: f.slackSplits,
       },
       f.policy,
     );
@@ -322,11 +318,31 @@ describe("calculatePayoutRun core rules", () => {
     expect(byName(initial)).toEqual({
       "Samuel Lee": 292_000,
       "Priya Shah": 900_000,
-      "Tom Burke": 580_800,
+      "Tom Burke": 560_000,
       "Aisha Khan": 1_296_000,
-      "Mei Tan": 291_200,
+      "Mei Tan": 312_000,
       "Jack Reid": 60_000,
     });
+
+    // If policy.yaml itself changes to 60/40, calculator enforces it globally on all co-owned deals
+    const policy6040 = { ...f.policy, splits: { defaultOwnerPct: 60 } };
+    const withPolicy6040 = calculatePayoutRun({
+      runId: "RUN-2026-11",
+      periodMonth: "2026-11",
+      reps: f.reps,
+      targets: f.targets,
+      deals: ingested.deals,
+      invoices: ingested.invoices,
+      policy: policy6040,
+    });
+    expect(
+      withPolicy6040.logs.find((l) => l.dealId === "BL-1051" && l.staffId === "REP-03")
+        ?.splitPctApplied,
+    ).toBe(60);
+    expect(
+      withPolicy6040.logs.find((l) => l.dealId === "BL-1042" && l.staffId === "REP-02")
+        ?.splitPctApplied,
+    ).toBe(60);
 
     // Apply Karen's fixes: exclude BL-1046, fix BL-1056 date, promote Waratah BL-1064, assign BL-1050 to Jack Reid
     const fixedDeals: DealRecord[] = [
@@ -409,9 +425,9 @@ describe("calculatePayoutRun core rules", () => {
     expect(byName(afterFix)).toEqual({
       "Samuel Lee": 292_000,
       "Priya Shah": 900_000,
-      "Tom Burke": 580_800,
+      "Tom Burke": 560_000,
       "Aisha Khan": 1_296_000,
-      "Mei Tan": 346_400,
+      "Mei Tan": 367_200,
       "Jack Reid": 104_500,
     });
 

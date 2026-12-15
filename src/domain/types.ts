@@ -15,12 +15,10 @@ export type ExceptionType =
   | "MISSING_DEAL_ID"
   | "SUSPECTED_DUPLICATE"
   | "DATE_SWAP"
-  | "UNCONFIRMED_SPLIT"
   | "CLAWBACK_RATE_CHECK"
   | "ALIAS_RESOLVED"
   | "VALUE_NORMALIZED"
-  | "CLOSED_LOST_EXCLUDED"
-  | "SLACK_SPLIT_APPLIED";
+  | "CLOSED_LOST_EXCLUDED";
 
 export type CalcOutcome = "INCLUDED" | "ROLLED_OVER" | "CLAWBACK" | "EXCLUDED";
 
@@ -35,7 +33,6 @@ export interface PolicyConfig {
   teamTargetsCents: Record<TeamName, number>;
   splits: {
     defaultOwnerPct: number;
-    warnWhenUnconfirmed: boolean;
   };
   payment: {
     eligibleInvoiceStatuses: InvoiceStatus[];

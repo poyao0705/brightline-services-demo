@@ -86,11 +86,6 @@ export const ResolveExceptionSchema = z.discriminatedUnion("action", [
     note: z.string().optional(),
   }),
   z.object({
-    action: z.literal("SET_SPLIT"),
-    ownerSplitPct: z.number().int().min(0).max(100),
-    note: z.string().optional(),
-  }),
-  z.object({
     action: z.literal("SET_CLAWBACK_RATE"),
     rate: z.number().gt(0).lt(1),
     note: z.string().optional(),
@@ -98,13 +93,6 @@ export const ResolveExceptionSchema = z.discriminatedUnion("action", [
 ]);
 
 export type ResolveExceptionInput = z.infer<typeof ResolveExceptionSchema>;
-
-export const UpdateDealSplitSchema = z.object({
-  ownerSplitPct: z.number().int().min(0).max(100),
-  note: z.string().optional(),
-});
-
-export type UpdateDealSplitInput = z.infer<typeof UpdateDealSplitSchema>;
 
 export const TransitionRunStatusSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("SUBMIT_TO_MARK") }),
@@ -156,7 +144,6 @@ export interface CommissionService {
   getCurrentRunView(): RunView;
   syncMonthlyRun(): RunView;
   resolveException(exceptionId: string, payload: ResolveExceptionInput): RunView;
-  updateDealSplit(dealId: string, payload: UpdateDealSplitInput): RunView;
   recalculateRun(runId: string): RunView;
   transitionRunStatus(
     runId: string,
@@ -475,9 +462,6 @@ export function createCommissionService(
         "utf8",
       ),
     );
-    const slackSplits = JSON.parse(
-      fs.readFileSync(path.join(mockDataDir, "slack_splits.json"), "utf8"),
-    );
 
     const ingested = ingestMonthlySources(
       {
@@ -487,7 +471,6 @@ export function createCommissionService(
         reps: repsData.reps,
         octoberRollovers,
         opsCancellations,
-        slackSplits,
       },
       policy,
     );
@@ -611,7 +594,6 @@ export function createCommissionService(
     KEEP_BOTH: ["SUSPECTED_DUPLICATE"],
     FIX_DATE: ["DATE_SWAP"],
     CONFIRM_OUT_OF_PERIOD: ["DATE_SWAP"],
-    SET_SPLIT: ["UNCONFIRMED_SPLIT"],
     SET_CLAWBACK_RATE: ["CLAWBACK_RATE_CHECK"],
   };
 
@@ -683,14 +665,15 @@ export function createCommissionService(
               409,
             );
           }
+          const { policy } = loadPolicy();
           db.insert(deals)
             .values({
               dealId,
               clientName: String(raw.clientName),
               ownerStaffId: parsed.staffId,
               coOwnerStaffId: (raw.coOwnerStaffId as string | null) ?? null,
-              ownerSplitPct: raw.coOwnerStaffId ? 50 : 100,
-              splitConfirmed: raw.coOwnerStaffId ? 0 : 1,
+              ownerSplitPct: raw.coOwnerStaffId ? policy.splits.defaultOwnerPct : 100,
+              splitConfirmed: 1,
               splitNote: null,
               closeDate: String(raw.closeDate),
               valueCents: Number(raw.valueCents),
@@ -759,14 +742,15 @@ export function createCommissionService(
             );
           }
 
+          const { policy } = loadPolicy();
           db.insert(deals)
             .values({
               dealId: parsed.dealId,
               clientName: String(raw.clientName),
               ownerStaffId,
               coOwnerStaffId: (raw.coOwnerStaffId as string | null) ?? null,
-              ownerSplitPct: raw.coOwnerStaffId ? 50 : 100,
-              splitConfirmed: raw.coOwnerStaffId ? 0 : 1,
+              ownerSplitPct: raw.coOwnerStaffId ? policy.splits.defaultOwnerPct : 100,
+              splitConfirmed: 1,
               splitNote: null,
               closeDate: String(raw.closeDate),
               valueCents: Number(raw.valueCents),
@@ -863,23 +847,6 @@ export function createCommissionService(
           break;
         }
 
-        case "SET_SPLIT": {
-          if (!existing.dealId) {
-            throw new CommissionServiceError("Exception has no deal ID", 400);
-          }
-          db.update(deals)
-            .set({
-              ownerSplitPct: parsed.ownerSplitPct,
-              splitConfirmed: 1,
-              splitNote:
-                parsed.note ??
-                `Confirmed ${parsed.ownerSplitPct}/${100 - parsed.ownerSplitPct} by Finance`,
-            })
-            .where(eq(deals.dealId, existing.dealId))
-            .run();
-          break;
-        }
-
         case "SET_CLAWBACK_RATE": {
           if (!existing.dealId) {
             throw new CommissionServiceError("Exception has no deal ID", 400);
@@ -907,62 +874,6 @@ export function createCommissionService(
       persistCalculation(run.runId, run.periodMonth);
     });
 
-    return getCurrentRunView();
-  }
-
-  function updateDealSplit(
-    dealId: string,
-    payload: UpdateDealSplitInput,
-  ): RunView {
-    const parsed = UpdateDealSplitSchema.parse(payload);
-    db.transaction(() => {
-      const run = ensureDraftRun(DEFAULT_RUN_ID);
-      const deal = db
-        .select()
-        .from(deals)
-        .where(eq(deals.dealId, dealId))
-        .get();
-      if (!deal) {
-        throw new CommissionServiceError(`Deal ${dealId} not found`, 404);
-      }
-      if (!deal.coOwnerStaffId) {
-        throw new CommissionServiceError(
-          `Deal ${dealId} has no co-owner and cannot be split`,
-          400,
-        );
-      }
-
-      db.update(deals)
-        .set({
-          ownerSplitPct: parsed.ownerSplitPct,
-          splitConfirmed: 1,
-          splitNote:
-            parsed.note ??
-            `Updated to ${parsed.ownerSplitPct}/${100 - parsed.ownerSplitPct} by Finance`,
-        })
-        .where(eq(deals.dealId, dealId))
-        .run();
-
-      const openSplitWarn = db
-        .select()
-        .from(runExceptions)
-        .where(eq(runExceptions.dealId, dealId))
-        .all()
-        .find((e) => e.type === "UNCONFIRMED_SPLIT" && e.status === "OPEN");
-      if (openSplitWarn) {
-        db.update(runExceptions)
-          .set({
-            status: "RESOLVED",
-            resolutionAction: "SET_SPLIT",
-            resolutionNote: parsed.note ?? null,
-            resolvedAt: new Date().toISOString(),
-          })
-          .where(eq(runExceptions.exceptionId, openSplitWarn.exceptionId))
-          .run();
-      }
-
-      persistCalculation(run.runId, run.periodMonth);
-    });
     return getCurrentRunView();
   }
 
@@ -1116,7 +1027,6 @@ export function createCommissionService(
     getCurrentRunView,
     syncMonthlyRun,
     resolveException,
-    updateDealSplit,
     recalculateRun,
     transitionRunStatus,
     exportXeroRun,

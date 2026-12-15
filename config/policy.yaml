@@ -12,7 +12,6 @@ team_targets_dollars:
 
 splits:
   default_owner_pct: 50
-  warn_when_unconfirmed: true
 
 payment:
   eligible_invoice_statuses:

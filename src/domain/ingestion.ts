@@ -40,13 +40,6 @@ export interface RawOpsCancellation {
   detail: string;
 }
 
-export interface RawSlackSplit {
-  dealId: string;
-  clientName: string;
-  ownerSplitPct: number;
-  note: string;
-}
-
 export interface RawMonthlySources {
   periodMonth: string;
   hubspotCsv: string;
@@ -54,7 +47,6 @@ export interface RawMonthlySources {
   reps: SalesRep[];
   octoberRollovers: RawOctoberRollover[];
   opsCancellations: RawOpsCancellation[];
-  slackSplits: RawSlackSplit[];
 }
 
 export interface IngestionResult {
@@ -183,11 +175,6 @@ export function ingestMonthlySources(
     } else {
       unmatchedInvoices.push(inv);
     }
-  }
-
-  const slackSplitByDealId = new Map<string, RawSlackSplit>();
-  for (const s of input.slackSplits) {
-    slackSplitByDealId.set(s.dealId, s);
   }
 
   const seenDealKeys = new Map<string, string>();
@@ -331,55 +318,11 @@ export function ingestMonthlySources(
       });
     }
 
-    // Split handling
+    // Split handling — always governed strictly by config/policy.yaml
     const hasCoOwner = Boolean(coOwnerMatch.rep);
-    const slackSplit = slackSplitByDealId.get(dealId);
-    let ownerSplitPct = hasCoOwner ? policy.splits.defaultOwnerPct : 100;
-    let splitConfirmed = !hasCoOwner;
-    let splitNote: string | null = null;
-
-    if (hasCoOwner && slackSplit) {
-      ownerSplitPct = slackSplit.ownerSplitPct;
-      splitConfirmed = true;
-      splitNote = slackSplit.note;
-      exceptions.push({
-        exceptionId: nextExId("EXC"),
-        severity: "AUTO_CLEANED",
-        type: "SLACK_SPLIT_APPLIED",
-        status: "RESOLVED",
-        dealId,
-        sourceRowRef,
-        title: `Slack split override applied — ${dealId}`,
-        description: `Applied ${ownerSplitPct}/${100 - ownerSplitPct} split to ${dealId} (${clientName}) from Slack log: ${slackSplit.note}`,
-        rawPayload: {
-          dealId,
-          ownerStaffId: ownerMatch.rep.staffId,
-          coOwnerStaffId: coOwnerMatch.rep!.staffId,
-          ownerSplitPct,
-          note: slackSplit.note,
-        },
-      });
-    } else if (hasCoOwner && policy.splits.warnWhenUnconfirmed) {
-      exceptions.push({
-        exceptionId: nextExId("EXC"),
-        severity: "WARNING",
-        type: "UNCONFIRMED_SPLIT",
-        status: "OPEN",
-        dealId,
-        sourceRowRef,
-        title: `Unconfirmed split ratio — ${dealId} (${clientName})`,
-        description: `Co-owned by ${ownerMatch.rep.payrollName} and ${coOwnerMatch.rep!.payrollName}. Defaulting to ${ownerSplitPct}/${100 - ownerSplitPct} per ${policy.version} — confirm or override to 60/40 if Mark requested a custom split.`,
-        rawPayload: {
-          dealId,
-          clientName,
-          ownerStaffId: ownerMatch.rep.staffId,
-          ownerName: ownerMatch.rep.payrollName,
-          coOwnerStaffId: coOwnerMatch.rep!.staffId,
-          coOwnerName: coOwnerMatch.rep!.payrollName,
-          currentOwnerSplitPct: ownerSplitPct,
-        },
-      });
-    }
+    const ownerSplitPct = hasCoOwner ? policy.splits.defaultOwnerPct : 100;
+    const splitConfirmed = true;
+    const splitNote: string | null = null;
 
     // Duplicate detection
     if (policy.validation.detectDuplicates && stage === "Closed Won") {

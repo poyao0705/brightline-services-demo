@@ -10,6 +10,7 @@ describe("policy loader", () => {
       SMB: 4_000_000,
       Enterprise: 8_000_000,
     });
+    expect(policy.splits).toEqual({ defaultOwnerPct: 50 });
     expect(policy.payment.eligibleInvoiceStatuses).toEqual(["Paid"]);
     expect(policy.payment.rolloverAttainment).toBe("cash_basis");
     expect(policy.clawback).toEqual({

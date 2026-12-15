@@ -32,9 +32,6 @@ function loadMockSources() {
     opsCancellations: JSON.parse(
       fs.readFileSync(path.join(mockDir, "ops_cancellations.json"), "utf8"),
     ),
-    slackSplits: JSON.parse(
-      fs.readFileSync(path.join(mockDir, "slack_splits.json"), "utf8"),
-    ),
   };
 }
 
@@ -79,7 +76,7 @@ describe("ingestion helpers", () => {
 });
 
 describe("ingestMonthlySources on verbatim Brightline Nov 2026 data", () => {
-  it("classifies blockers, warnings, auto-cleaned records, deals, and invoices accurately", () => {
+  it("classifies blockers, warnings, auto-cleaned records, and enforces policy.yaml splits without Slack overrides", () => {
     const { policy } = loadPolicyFromFile();
     const result = ingestMonthlySources(loadMockSources(), policy);
 
@@ -115,15 +112,13 @@ describe("ingestMonthlySources on verbatim Brightline Nov 2026 data", () => {
       result.deals.find((d) => d.clientName === "Waratah Print & Design"),
     ).toBeUndefined();
 
-    // 5 warnings
+    // Exactly 3 warnings (no UNCONFIRMED_SPLIT warnings — splits always follow policy.yaml)
     const warnings = result.exceptions.filter((e) => e.severity === "WARNING");
-    expect(warnings).toHaveLength(5);
+    expect(warnings).toHaveLength(3);
     expect(warnings.map((w) => w.type).sort()).toEqual([
       "CLAWBACK_RATE_CHECK",
       "DATE_SWAP",
       "SUSPECTED_DUPLICATE",
-      "UNCONFIRMED_SPLIT",
-      "UNCONFIRMED_SPLIT",
     ]);
 
     const dup = warnings.find((w) => w.type === "SUSPECTED_DUPLICATE")!;
@@ -137,17 +132,11 @@ describe("ingestMonthlySources on verbatim Brightline Nov 2026 data", () => {
       suggestedDate: "2026-11-02",
     });
 
-    const unconfirmedSplits = warnings
-      .filter((w) => w.type === "UNCONFIRMED_SPLIT")
-      .map((w) => w.dealId)
-      .sort();
-    expect(unconfirmedSplits).toEqual(["BL-1042", "BL-1063"]);
-
     const clawbackWarn = warnings.find((w) => w.type === "CLAWBACK_RATE_CHECK")!;
     expect(clawbackWarn.dealId).toBe("BL-0987");
     expect(clawbackWarn.rawPayload).toMatchObject({ daysSinceClose: 79 });
 
-    // Auto-cleaned audit entries
+    // Auto-cleaned audit entries (no Slack split overrides)
     const autoCleaned = result.exceptions.filter(
       (e) => e.severity === "AUTO_CLEANED",
     );
@@ -160,17 +149,15 @@ describe("ingestMonthlySources on verbatim Brightline Nov 2026 data", () => {
     expect(
       autoCleaned.find((e) => e.type === "CLOSED_LOST_EXCLUDED")?.dealId,
     ).toBe("BL-1052");
-    expect(
-      autoCleaned.find((e) => e.type === "SLACK_SPLIT_APPLIED")?.dealId,
-    ).toBe("BL-1051");
 
     // Deals & invoices count
     expect(result.deals).toHaveLength(27);
     expect(result.invoices).toHaveLength(26);
 
-    const bl1051 = result.deals.find((d) => d.dealId === "BL-1051")!;
-    expect(bl1051.ownerSplitPct).toBe(60);
-    expect(bl1051.splitConfirmed).toBe(true);
-    expect(bl1051.splitNote).toContain("60/40");
+    // All co-owned deals follow policy.yaml defaultOwnerPct (50/50)
+    for (const splitDealId of ["BL-1042", "BL-1051", "BL-1063"]) {
+      const deal = result.deals.find((d) => d.dealId === splitDealId)!;
+      expect(deal.ownerSplitPct).toBe(50);
+    }
   });
 });

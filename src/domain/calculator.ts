@@ -115,22 +115,23 @@ export function calculatePayoutRun(
   for (const deal of deals) {
     const invoice = invoiceByDealId.get(deal.dealId) ?? null;
     if (deal.coOwnerStaffId) {
+      const ownerPct = policy.splits.defaultOwnerPct;
       const { ownerCents, coOwnerCents } = splitCents(
         deal.valueCents,
-        deal.ownerSplitPct,
+        ownerPct,
       );
       slicesByStaff.get(deal.ownerStaffId)?.push({
         deal,
         invoice,
         staffId: deal.ownerStaffId,
-        splitPct: deal.ownerSplitPct,
+        splitPct: ownerPct,
         creditedCents: ownerCents,
       });
       slicesByStaff.get(deal.coOwnerStaffId)?.push({
         deal,
         invoice,
         staffId: deal.coOwnerStaffId,
-        splitPct: 100 - deal.ownerSplitPct,
+        splitPct: 100 - ownerPct,
         creditedCents: coOwnerCents,
       });
     } else {
@@ -377,10 +378,7 @@ export function calculatePayoutRun(
         reasonParts.push("Paid in Xero");
       }
       if (deal.coOwnerStaffId) {
-        const splitLabel = deal.splitNote
-          ? `${splitPct}% split (${deal.splitNote})`
-          : `${splitPct}% split`;
-        reasonParts.push(splitLabel);
+        reasonParts.push(`${splitPct}% split (${policy.version} policy)`);
       }
       if (basePortionCents > 0 && accelPortionCents > 0) {
         reasonParts.push(

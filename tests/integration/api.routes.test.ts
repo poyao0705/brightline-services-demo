@@ -7,7 +7,6 @@ import { setCommissionServiceForTests } from "@/app/api/_lib/service";
 import { GET as getCurrent } from "@/app/api/runs/current/route";
 import { POST as postSync } from "@/app/api/runs/sync/route";
 import { PATCH as patchException } from "@/app/api/exceptions/[id]/route";
-import { PATCH as patchDealSplit } from "@/app/api/deals/[id]/split/route";
 import { POST as postRecalculate } from "@/app/api/runs/[id]/recalculate/route";
 import { POST as postStatus } from "@/app/api/runs/[id]/status/route";
 import { GET as getExport } from "@/app/api/runs/[id]/export/route";
@@ -35,7 +34,7 @@ describe("Next.js REST API routes", () => {
     sqlite.close();
   });
 
-  it("handles sync, validation errors, blocker gate 409, split edit, CSV download, and reset", async () => {
+  it("handles sync, validation errors, blocker gate 409, locked-run 409, CSV download, and reset", async () => {
     // 1. Pre-sync current
     const r0 = await getCurrent();
     expect(r0.status).toBe(200);
@@ -49,6 +48,7 @@ describe("Next.js REST API routes", () => {
     const synced = await rSync.json();
     expect(synced.run.runId).toBe("RUN-2026-11");
     expect(synced.openBlockerCount).toBe(2);
+    expect(synced.openWarningCount).toBe(3);
 
     // 3. Blocker gate -> 409; Xero export while DRAFT -> 409
     const rDraftExport = await getExport(
@@ -71,6 +71,9 @@ describe("Next.js REST API routes", () => {
     const bl1050 = synced.exceptions.find(
       (e: { type: string }) => e.type === "MISSING_OWNER",
     );
+    const clawbackWarn = synced.exceptions.find(
+      (e: { type: string }) => e.type === "CLAWBACK_RATE_CHECK",
+    );
 
     // 4. Duplicate Deal ID -> 409; invalid payload -> 400
     const rDup = await patchException(
@@ -88,7 +91,7 @@ describe("Next.js REST API routes", () => {
     );
     expect(rBad.status).toBe(400);
 
-    // 5. Resolve blockers, edit split, recalculate, submit, approve, export CSV
+    // 5. Resolve blockers, recalculate, submit, verify locked mutation -> 409, approve, export CSV
     expect(
       (
         await patchException(
@@ -115,18 +118,6 @@ describe("Next.js REST API routes", () => {
 
     expect(
       (
-        await patchDealSplit(
-          jsonReq("http://localhost/api/deals/BL-1042/split", "PATCH", {
-            ownerSplitPct: 60,
-            note: "Mark requested 60/40",
-          }),
-          { params: Promise.resolve({ id: "BL-1042" }) },
-        )
-      ).status,
-    ).toBe(200);
-
-    expect(
-      (
         await postRecalculate(
           jsonReq("http://localhost/api/runs/RUN-2026-11/recalculate", "POST"),
           { params: Promise.resolve({ id: "RUN-2026-11" }) },
@@ -145,14 +136,15 @@ describe("Next.js REST API routes", () => {
       ).status,
     ).toBe(200);
 
-    // Locked split edit -> 409
+    // Locked exception resolution -> 409
     expect(
       (
-        await patchDealSplit(
-          jsonReq("http://localhost/api/deals/BL-1042/split", "PATCH", {
-            ownerSplitPct: 50,
+        await patchException(
+          jsonReq(`http://localhost/api/exceptions/${clawbackWarn.exceptionId}`, "PATCH", {
+            action: "SET_CLAWBACK_RATE",
+            rate: 0.08,
           }),
-          { params: Promise.resolve({ id: "BL-1042" }) },
+          { params: Promise.resolve({ id: clawbackWarn.exceptionId }) },
         )
       ).status,
     ).toBe(409);

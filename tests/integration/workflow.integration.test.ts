@@ -33,7 +33,7 @@ describe("CommissionService workflow integration (SQLite :memory:)", () => {
     expect(synced.run?.status).toBe("DRAFT");
     expect(synced.reps).toHaveLength(6);
     expect(synced.openBlockerCount).toBe(2);
-    expect(synced.openWarningCount).toBe(5);
+    expect(synced.openWarningCount).toBe(3);
 
     const dealCount = (sqlite.prepare("SELECT COUNT(*) as c FROM deals").get() as { c: number }).c;
     const invCount = (sqlite.prepare("SELECT COUNT(*) as c FROM invoices").get() as { c: number }).c;
@@ -48,15 +48,16 @@ describe("CommissionService workflow integration (SQLite :memory:)", () => {
     expect(payouts).toEqual({
       "Samuel Lee": 292_000,
       "Priya Shah": 900_000,
-      "Tom Burke": 580_800,
+      "Tom Burke": 560_000,
       "Aisha Khan": 1_296_000,
-      "Mei Tan": 291_200,
+      "Mei Tan": 312_000,
       "Jack Reid": 60_000,
     });
 
     // Idempotent second sync
     const resynced = service.syncMonthlyRun();
     expect(resynced.openBlockerCount).toBe(2);
+    expect(resynced.openWarningCount).toBe(3);
     expect(resynced.summaries).toHaveLength(6);
 
     // Blocker Gate rejects SUBMIT_TO_MARK with 409
@@ -75,6 +76,7 @@ describe("CommissionService workflow integration (SQLite :memory:)", () => {
     const bl1050 = initial.exceptions.find((e) => e.type === "MISSING_OWNER")!;
     const bl1046Dup = initial.exceptions.find((e) => e.type === "SUSPECTED_DUPLICATE")!;
     const bl1056Swap = initial.exceptions.find((e) => e.type === "DATE_SWAP")!;
+    const clawbackWarn = initial.exceptions.find((e) => e.type === "CLAWBACK_RATE_CHECK")!;
 
     // Duplicate Deal ID rejected cleanly with 409
     try {
@@ -119,7 +121,7 @@ describe("CommissionService workflow integration (SQLite :memory:)", () => {
 
     const mei = afterFixes.summaries.find((s) => s.payrollName === "Mei Tan")!;
     const jack = afterFixes.summaries.find((s) => s.payrollName === "Jack Reid")!;
-    expect(mei.netPayoutCents).toBe(346_400);
+    expect(mei.netPayoutCents).toBe(367_200);
     expect(jack.netPayoutCents).toBe(104_500);
 
     // Submit to Mark -> PENDING_MARK
@@ -129,38 +131,29 @@ describe("CommissionService workflow integration (SQLite :memory:)", () => {
     expect(pending.run?.status).toBe("PENDING_MARK");
 
     // Mutations while locked (PENDING_MARK) throw 409
-    const splitWarn = pending.exceptions.find(
-      (e) => e.type === "UNCONFIRMED_SPLIT" && e.dealId === "BL-1042",
-    )!;
     expect(() =>
-      service.resolveException(splitWarn.exceptionId, {
-        action: "SET_SPLIT",
-        ownerSplitPct: 60,
+      service.resolveException(clawbackWarn.exceptionId, {
+        action: "SET_CLAWBACK_RATE",
+        rate: 0.08,
       }),
-    ).toThrowError(CommissionServiceError);
-    expect(() =>
-      service.updateDealSplit("BL-1042", { ownerSplitPct: 60, note: "Locked" }),
     ).toThrowError(CommissionServiceError);
 
     // Mark requests update -> returns to DRAFT with feedback
     const bounced = service.transitionRunStatus("RUN-2026-11", {
       action: "MARK_REQUEST_UPDATE",
-      feedback: "Change BL-1042 Northside Logistics to 60/40 for Priya",
+      feedback: "Jack hit accelerator in Sep — set BL-0987 clawback to 8%",
     });
     expect(bounced.run?.status).toBe("DRAFT");
-    expect(bounced.run?.markFeedback).toContain("BL-1042");
+    expect(bounced.run?.markFeedback).toContain("BL-0987");
 
-    // Karen updates BL-1042 split to 60/40 (Priya +$6k @ 8% = +$480; Tom -$6k @ 8% = -$480)
-    const afterSplit = service.updateDealSplit("BL-1042", {
-      ownerSplitPct: 60,
-      note: "Mark: Priya sourced Northside Logistics",
+    // Karen updates BL-0987 clawback rate to 8% (-$1,280 instead of -$800 -> Jack $1,845 - $1,280 = $565)
+    const afterClawback = service.resolveException(clawbackWarn.exceptionId, {
+      action: "SET_CLAWBACK_RATE",
+      rate: 0.08,
+      note: "Mark confirmed Jack earned 8% in Sep",
     });
-    const priya = afterSplit.summaries.find((s) => s.payrollName === "Priya Shah")!;
-    const tom = afterSplit.summaries.find((s) => s.payrollName === "Tom Burke")!;
-    expect(priya.creditedValueCents).toBe(14_850_000);
-    expect(priya.netPayoutCents).toBe(948_000);
-    expect(tom.creditedValueCents).toBe(8_160_000);
-    expect(tom.netPayoutCents).toBe(532_800);
+    const jackAfter = afterClawback.summaries.find((s) => s.payrollName === "Jack Reid")!;
+    expect(jackAfter.netPayoutCents).toBe(56_500);
 
     // Re-submit -> Mark Approves -> Export Xero -> Finalize Paid -> Reset Demo
     service.transitionRunStatus("RUN-2026-11", { action: "SUBMIT_TO_MARK" });
@@ -259,7 +252,7 @@ describe("CommissionService workflow integration (SQLite :memory:)", () => {
       expect((err as CommissionServiceError).statusCode).toBe(400);
     }
 
-    // Already-resolved exception (AUTO_CLEANED or resolved Waratah) -> 409
+    // Already-resolved exception (AUTO_CLEANED) -> 409
     try {
       service.resolveException(autoCleaned.exceptionId, {
         action: "EXCLUDE_ROW",
@@ -270,7 +263,7 @@ describe("CommissionService workflow integration (SQLite :memory:)", () => {
       expect((err as CommissionServiceError).statusCode).toBe(409);
     }
 
-    // Resolve Waratah once, then attempting second ASSIGN_DEAL_ID throws 409 (no 500 or duplicate deal)
+    // Resolve Waratah once, then attempting second ASSIGN_DEAL_ID throws 409
     service.resolveException(waratah.exceptionId, {
       action: "ASSIGN_DEAL_ID",
       dealId: "BL-1064",

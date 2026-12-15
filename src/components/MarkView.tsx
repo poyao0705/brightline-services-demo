@@ -19,7 +19,7 @@ interface MarkViewProps {
 }
 
 const PRESET_FEEDBACK =
-  "Change BL-1042 Northside Logistics to 60/40 for Priya — she sourced the account.";
+  "Jack hit accelerator in September — please set BL-0987 Westend Gyms clawback to 8% (-$1,280).";
 
 export function MarkView({
   view,
@@ -60,9 +60,7 @@ export function MarkView({
     (s) => s.accelCommissionCents > 0,
   ).length;
 
-  const splitOverrides = view.deals.filter(
-    (d) => d.coOwnerStaffId && (d.ownerSplitPct !== 50 || d.splitNote),
-  );
+  const splitDeals = view.deals.filter((d) => Boolean(d.coOwnerStaffId));
   const clawbackDeals = view.deals.filter((d) => d.cancelledDate);
   const openOrAckWarnings = view.exceptions.filter(
     (e) => e.severity === "WARNING",
@@ -133,14 +131,15 @@ export function MarkView({
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
           <p className="text-xs font-medium text-slate-500">
-            Overrides &amp; Clawbacks
+            Split Deals &amp; Clawbacks
           </p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-amber-700">
-            {splitOverrides.length + clawbackDeals.length}
+            {splitDeals.length + clawbackDeals.length}
           </p>
           <p className="mt-0.5 text-xs text-slate-500">
-            {splitOverrides.length} split override(s) · {clawbackDeals.length}{" "}
-            clawback(s)
+            {splitDeals.length} policy {view.policy.splits.defaultOwnerPct}/
+            {100 - view.policy.splits.defaultOwnerPct} splits ·{" "}
+            {clawbackDeals.length} clawback(s)
           </p>
         </div>
       </div>
@@ -228,25 +227,26 @@ export function MarkView({
         </div>
       </section>
 
-      {/* Overrides & Exceptions Summary */}
+      {/* Policy Splits & Exceptions Summary */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
         <h3 className="text-sm font-semibold text-slate-900">
-          Key Overrides, Clawbacks &amp; Finance Decisions
+          Policy-Enforced Splits, Clawbacks &amp; Finance Decisions
         </h3>
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
           <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Active Split Overrides &amp; Clawbacks
+              Policy Splits ({view.policy.version}) &amp; Clawbacks
             </p>
             <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
-              {splitOverrides.map((d) => (
+              {splitDeals.map((d) => (
                 <li key={d.dealId}>
                   <span className="font-mono font-semibold">{d.dealId}</span>{" "}
                   ({d.clientName}):{" "}
                   <strong>
-                    {d.ownerSplitPct}/{100 - d.ownerSplitPct}
+                    {view.policy.splits.defaultOwnerPct}/
+                    {100 - view.policy.splits.defaultOwnerPct}
                   </strong>{" "}
-                  — {d.splitNote ?? "Custom split"}
+                  — enforced by <code className="font-mono">policy.yaml</code>
                 </li>
               ))}
               {clawbackDeals.map((d) => (
@@ -330,7 +330,7 @@ export function MarkView({
                   onClick={() => setFeedback(PRESET_FEEDBACK)}
                   className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
                 >
-                  &ldquo;Change BL-1042 Northside Logistics to 60/40 for Priya&rdquo;
+                  &ldquo;Set BL-0987 Westend Gyms clawback to 8% (-$1,280)&rdquo;
                 </button>
               </div>
               <textarea

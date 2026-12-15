@@ -20,7 +20,6 @@ const RawPolicySchema = z.object({
   }),
   splits: z.object({
     default_owner_pct: z.number().int().min(0).max(100),
-    warn_when_unconfirmed: z.boolean(),
   }),
   payment: z.object({
     eligible_invoice_statuses: z.array(InvoiceStatusSchema).min(1),
@@ -55,7 +54,6 @@ export function parsePolicyYaml(yamlText: string): PolicyConfig {
     },
     splits: {
       defaultOwnerPct: raw.splits.default_owner_pct,
-      warnWhenUnconfirmed: raw.splits.warn_when_unconfirmed,
     },
     payment: {
       eligibleInvoiceStatuses: raw.payment.eligible_invoice_statuses as InvoiceStatus[],

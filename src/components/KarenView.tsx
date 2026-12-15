@@ -14,19 +14,16 @@ import {
   MessageSquareWarning,
   RefreshCw,
   Send,
-  SlidersHorizontal,
   Sparkles,
   UploadCloud,
 } from "lucide-react";
 import type {
-  DealRecord,
   RunExceptionRecord,
   SalesRep,
 } from "@/domain/types";
 import type {
   ResolveExceptionInput,
   RunView,
-  UpdateDealSplitInput,
 } from "@/services/commission-service";
 import { formatAud, formatRatePct, formatWholeAud } from "./format";
 
@@ -38,10 +35,6 @@ interface KarenViewProps {
   onResolveException: (
     exceptionId: string,
     payload: ResolveExceptionInput,
-  ) => Promise<void>;
-  onUpdateDealSplit: (
-    dealId: string,
-    payload: UpdateDealSplitInput,
   ) => Promise<void>;
   onSubmitToMark: () => Promise<void>;
   onOpenXeroPreview: () => Promise<void>;
@@ -272,53 +265,6 @@ function ExceptionCard({
             </>
           )}
 
-          {ex.type === "UNCONFIRMED_SPLIT" && (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  onResolve(ex.exceptionId, {
-                    action: "SET_SPLIT",
-                    ownerSplitPct: 50,
-                    note: "Confirmed standard 50/50 split",
-                  })
-                }
-                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-              >
-                Confirm 50/50
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  onResolve(ex.exceptionId, {
-                    action: "SET_SPLIT",
-                    ownerSplitPct: 60,
-                    note: `Override 60/40 (${String(ex.rawPayload.ownerName)} sourced)`,
-                  })
-                }
-                className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-50 disabled:opacity-50"
-              >
-                Override 60/40 ({String(ex.rawPayload.ownerName)})
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  onResolve(ex.exceptionId, {
-                    action: "SET_SPLIT",
-                    ownerSplitPct: 40,
-                    note: `Override 40/60 (${String(ex.rawPayload.coOwnerName)} sourced)`,
-                  })
-                }
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-              >
-                Override 40/60 ({String(ex.rawPayload.coOwnerName)})
-              </button>
-            </>
-          )}
-
           {ex.type === "CLAWBACK_RATE_CHECK" && (
             <>
               <button
@@ -363,17 +309,11 @@ export function KarenView({
   onSync,
   onRecalculate,
   onResolveException,
-  onUpdateDealSplit,
   onSubmitToMark,
   onOpenXeroPreview,
 }: KarenViewProps) {
   const [expandedStaffId, setExpandedStaffId] = useState<string | null>(null);
   const [showAuditLog, setShowAuditLog] = useState(false);
-  const [editingSplitDealId, setEditingSplitDealId] = useState<string | null>(
-    null,
-  );
-  const [splitPctDraft, setSplitPctDraft] = useState<number>(60);
-  const [splitNoteDraft, setSplitNoteDraft] = useState<string>("");
 
   if (!view.run) {
     return (
@@ -412,8 +352,8 @@ export function KarenView({
                 detail: "90-day clawback check (BL-0987 Westend Gyms)",
               },
               {
-                name: "Slack Split Overrides",
-                detail: "Ad-hoc Mark split instructions (BL-1051 60/40)",
+                name: "Policy Config (config/policy.yaml)",
+                detail: "Versioned FY27-v1 rates, 50/50 split rule & clawback window",
               },
             ].map((src) => (
               <div
@@ -460,9 +400,6 @@ export function KarenView({
   const auditItems = view.exceptions.filter(
     (e) => e.severity === "AUTO_CLEANED" || e.status !== "OPEN",
   );
-  const dealById = new Map<string, DealRecord>(
-    view.deals.map((d) => [d.dealId, d]),
-  );
 
   return (
     <div className="space-y-6">
@@ -479,7 +416,7 @@ export function KarenView({
                 &ldquo;{view.run.markFeedback}&rdquo;
               </p>
               <p className="mt-1 text-xs text-amber-800">
-                Expand the relevant rep below to adjust a split inline, then
+                Review the Exceptions Queue or rep log below, recalculate, and
                 resubmit to Mark.
               </p>
             </div>
@@ -662,8 +599,9 @@ export function KarenView({
             </h2>
             <p className="text-xs text-slate-500">
               Click any rep row to inspect their immutable{" "}
-              <code className="font-mono">COMMISSION_CALC_LOG</code> breakdown
-              or override deal splits.
+              <code className="font-mono">COMMISSION_CALC_LOG</code> breakdown.
+              All split ratios follow{" "}
+              <code className="font-mono">config/policy.yaml</code>.
             </p>
           </div>
           {isDraft && (
@@ -726,29 +664,6 @@ export function KarenView({
                       setExpandedStaffId(isExpanded ? null : rep.staffId)
                     }
                     repLogs={repLogs}
-                    dealById={dealById}
-                    isDraft={isDraft}
-                    busy={busy}
-                    editingSplitDealId={editingSplitDealId}
-                    setEditingSplitDealId={(dealId, currentPct, currentNote) => {
-                      setEditingSplitDealId(dealId);
-                      setSplitPctDraft(currentPct);
-                      setSplitNoteDraft(currentNote ?? "");
-                    }}
-                    splitPctDraft={splitPctDraft}
-                    setSplitPctDraft={setSplitPctDraft}
-                    splitNoteDraft={splitNoteDraft}
-                    setSplitNoteDraft={setSplitNoteDraft}
-                    onSaveSplit={async (dealId) => {
-                      await onUpdateDealSplit(dealId, {
-                        ownerSplitPct: splitPctDraft,
-                        note:
-                          splitNoteDraft.trim() ||
-                          `Updated to ${splitPctDraft}/${100 - splitPctDraft} by Karen`,
-                      });
-                      setEditingSplitDealId(null);
-                    }}
-                    onCancelSplit={() => setEditingSplitDealId(null)}
                   />
                 );
               })}
@@ -832,37 +747,11 @@ function FragmentRow({
   isExpanded,
   onToggle,
   repLogs,
-  dealById,
-  isDraft,
-  busy,
-  editingSplitDealId,
-  setEditingSplitDealId,
-  splitPctDraft,
-  setSplitPctDraft,
-  splitNoteDraft,
-  setSplitNoteDraft,
-  onSaveSplit,
-  onCancelSplit,
 }: {
   rep: RunView["summaries"][number];
   isExpanded: boolean;
   onToggle: () => void;
   repLogs: RunView["logs"];
-  dealById: Map<string, DealRecord>;
-  isDraft: boolean;
-  busy: boolean;
-  editingSplitDealId: string | null;
-  setEditingSplitDealId: (
-    dealId: string,
-    currentPct: number,
-    currentNote: string | null,
-  ) => void;
-  splitPctDraft: number;
-  setSplitPctDraft: (v: number) => void;
-  splitNoteDraft: string;
-  setSplitNoteDraft: (v: string) => void;
-  onSaveSplit: (dealId: string) => Promise<void>;
-  onCancelSplit: () => void;
 }) {
   return (
     <>
@@ -969,127 +858,61 @@ function FragmentRow({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {repLogs.map((log) => {
-                      const deal = dealById.get(log.dealId);
-                      const isSplitDeal = Boolean(deal?.coOwnerStaffId);
-                      const isEditingThis = editingSplitDealId === log.dealId;
-                      return (
-                        <tr key={log.logId}>
-                          <td className="px-3 py-2">
-                            <span className="font-mono font-semibold text-slate-800">
-                              {log.dealId}
-                            </span>{" "}
-                            <span className="text-slate-600">
-                              {log.clientName}
-                            </span>
-                            <div className="text-[11px] text-slate-400">
-                              Closed {log.closeDate}
-                            </div>
-                          </td>
-                          <td className="px-3 py-2">
-                            <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${
-                                OUTCOME_BADGES[log.outcome] ?? ""
-                              }`}
-                            >
-                              {log.outcome}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {log.splitPctApplied}%
-                            {isDraft && isSplitDeal && !isEditingThis && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setEditingSplitDealId(
-                                    log.dealId,
-                                    deal!.ownerSplitPct,
-                                    deal!.splitNote,
-                                  );
-                                }}
-                                className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-indigo-600 hover:underline"
-                              >
-                                <SlidersHorizontal className="h-3 w-3" />
-                                Edit
-                              </button>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-slate-700">
-                            {log.creditedValueCents > 0
-                              ? formatWholeAud(log.creditedValueCents)
-                              : "—"}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-                            {log.appliedRate > 0
-                              ? formatRatePct(log.appliedRate)
-                              : "—"}
-                          </td>
-                          <td
-                            className={`px-3 py-2 text-right font-semibold tabular-nums ${
-                              log.commissionAmountCents < 0
-                                ? "text-rose-600"
-                                : log.commissionAmountCents > 0
-                                  ? "text-emerald-700"
-                                  : "text-slate-400"
+                    {repLogs.map((log) => (
+                      <tr key={log.logId}>
+                        <td className="px-3 py-2">
+                          <span className="font-mono font-semibold text-slate-800">
+                            {log.dealId}
+                          </span>{" "}
+                          <span className="text-slate-600">
+                            {log.clientName}
+                          </span>
+                          <div className="text-[11px] text-slate-400">
+                            Closed {log.closeDate}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${
+                              OUTCOME_BADGES[log.outcome] ?? ""
                             }`}
                           >
-                            {log.commissionAmountCents !== 0
-                              ? formatAud(log.commissionAmountCents, {
-                                  showSign: log.commissionAmountCents < 0,
-                                })
-                              : "$0.00"}
-                          </td>
-                          <td className="px-3 py-2 text-slate-600">
-                            {log.ruleReason}
-                            {isEditingThis && deal && (
-                              <div
-                                onClick={(e) => e.stopPropagation()}
-                                className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 p-2"
-                              >
-                                <label className="text-[11px] font-medium text-indigo-900">
-                                  Owner split %:
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={100}
-                                    value={splitPctDraft}
-                                    onChange={(e) =>
-                                      setSplitPctDraft(Number(e.target.value))
-                                    }
-                                    className="ml-1.5 w-16 rounded border border-indigo-300 bg-white px-1.5 py-0.5 text-xs font-semibold"
-                                  />
-                                </label>
-                                <input
-                                  type="text"
-                                  value={splitNoteDraft}
-                                  onChange={(e) =>
-                                    setSplitNoteDraft(e.target.value)
-                                  }
-                                  placeholder="Reason (e.g. Mark requested 60/40)"
-                                  className="w-48 rounded border border-indigo-300 bg-white px-2 py-0.5 text-xs"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => onSaveSplit(deal.dealId)}
-                                  className="rounded bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
-                                >
-                                  Save &amp; Recalc
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={onCancelSplit}
-                                  className="rounded px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-200/70"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                            {log.outcome}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {log.splitPctApplied}%
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-700">
+                          {log.creditedValueCents > 0
+                            ? formatWholeAud(log.creditedValueCents)
+                            : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                          {log.appliedRate > 0
+                            ? formatRatePct(log.appliedRate)
+                            : "—"}
+                        </td>
+                        <td
+                          className={`px-3 py-2 text-right font-semibold tabular-nums ${
+                            log.commissionAmountCents < 0
+                              ? "text-rose-600"
+                              : log.commissionAmountCents > 0
+                                ? "text-emerald-700"
+                                : "text-slate-400"
+                          }`}
+                        >
+                          {log.commissionAmountCents !== 0
+                            ? formatAud(log.commissionAmountCents, {
+                                showSign: log.commissionAmountCents < 0,
+                              })
+                            : "$0.00"}
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">
+                          {log.ruleReason}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

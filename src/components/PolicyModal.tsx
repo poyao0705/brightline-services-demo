@@ -154,12 +154,12 @@ export function PolicyModal({
                 Splits &amp; 90-Day Clawbacks
               </p>
               <p className="mt-1.5 text-sm text-slate-800">
-                Default split:{" "}
+                Co-owned split:{" "}
                 <strong>
                   {policy.splits.defaultOwnerPct}/
                   {100 - policy.splits.defaultOwnerPct}
                 </strong>{" "}
-                (warns if unconfirmed)
+                (strictly enforced by policy.yaml)
               </p>
               <p className="text-sm text-slate-800">
                 Clawback: <strong>{policy.clawback.windowDays} days</strong> ·
