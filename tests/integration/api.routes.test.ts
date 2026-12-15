@@ -7,6 +7,7 @@ import { setCommissionServiceForTests } from "@/app/api/_lib/service";
 import { GET as getCurrent } from "@/app/api/runs/current/route";
 import { POST as postSync } from "@/app/api/runs/sync/route";
 import { PATCH as patchException } from "@/app/api/exceptions/[id]/route";
+import { PATCH as patchDealSplit } from "@/app/api/deals/[id]/split/route";
 import { POST as postRecalculate } from "@/app/api/runs/[id]/recalculate/route";
 import { POST as postStatus } from "@/app/api/runs/[id]/status/route";
 import { GET as getExport } from "@/app/api/runs/[id]/export/route";
@@ -118,6 +119,18 @@ describe("Next.js REST API routes", () => {
 
     expect(
       (
+        await patchDealSplit(
+          jsonReq("http://localhost/api/deals/BL-1051/split", "PATCH", {
+            ownerSplitPct: 60,
+            note: "Karen manual override",
+          }),
+          { params: Promise.resolve({ id: "BL-1051" }) },
+        )
+      ).status,
+    ).toBe(200);
+
+    expect(
+      (
         await postRecalculate(
           jsonReq("http://localhost/api/runs/RUN-2026-11/recalculate", "POST"),
           { params: Promise.resolve({ id: "RUN-2026-11" }) },
@@ -136,7 +149,18 @@ describe("Next.js REST API routes", () => {
       ).status,
     ).toBe(200);
 
-    // Locked exception resolution -> 409
+    // Locked exception resolution & split edit -> 409
+    expect(
+      (
+        await patchDealSplit(
+          jsonReq("http://localhost/api/deals/BL-1051/split", "PATCH", {
+            ownerSplitPct: 50,
+          }),
+          { params: Promise.resolve({ id: "BL-1051" }) },
+        )
+      ).status,
+    ).toBe(409);
+
     expect(
       (
         await patchException(

@@ -344,6 +344,30 @@ describe("calculatePayoutRun core rules", () => {
         ?.splitPctApplied,
     ).toBe(60);
 
+    // An explicit Finance override on one deal takes precedence over policy default
+    const dealsWithManualOverride = ingested.deals.map((d) =>
+      d.dealId === "BL-1051"
+        ? { ...d, ownerSplitPct: 60, splitNote: "Manual override by Karen" }
+        : d,
+    );
+    const withManual = calculatePayoutRun({
+      runId: "RUN-2026-11",
+      periodMonth: "2026-11",
+      reps: f.reps,
+      targets: f.targets,
+      deals: dealsWithManualOverride,
+      invoices: ingested.invoices,
+      policy: f.policy,
+    });
+    expect(
+      withManual.logs.find((l) => l.dealId === "BL-1051" && l.staffId === "REP-03")
+        ?.splitPctApplied,
+    ).toBe(60);
+    expect(
+      withManual.logs.find((l) => l.dealId === "BL-1042" && l.staffId === "REP-02")
+        ?.splitPctApplied,
+    ).toBe(50);
+
     // Apply Karen's fixes: exclude BL-1046, fix BL-1056 date, promote Waratah BL-1064, assign BL-1050 to Jack Reid
     const fixedDeals: DealRecord[] = [
       ...ingested.deals.map((d) => {

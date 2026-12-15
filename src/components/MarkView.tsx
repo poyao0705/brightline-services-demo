@@ -238,17 +238,31 @@ export function MarkView({
               Policy Splits ({view.policy.version}) &amp; Clawbacks
             </p>
             <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
-              {splitDeals.map((d) => (
-                <li key={d.dealId}>
-                  <span className="font-mono font-semibold">{d.dealId}</span>{" "}
-                  ({d.clientName}):{" "}
-                  <strong>
-                    {view.policy.splits.defaultOwnerPct}/
-                    {100 - view.policy.splits.defaultOwnerPct}
-                  </strong>{" "}
-                  — enforced by <code className="font-mono">policy.yaml</code>
-                </li>
-              ))}
+              {splitDeals.map((d) => {
+                const effectivePct =
+                  d.splitNote !== null
+                    ? d.ownerSplitPct
+                    : view.policy.splits.defaultOwnerPct;
+                return (
+                  <li key={d.dealId}>
+                    <span className="font-mono font-semibold">{d.dealId}</span>{" "}
+                    ({d.clientName}):{" "}
+                    <strong>
+                      {effectivePct}/{100 - effectivePct}
+                    </strong>{" "}
+                    —{" "}
+                    {d.splitNote !== null ? (
+                      <span className="text-amber-800">
+                        Manual Finance override ({d.splitNote})
+                      </span>
+                    ) : (
+                      <>
+                        enforced by <code className="font-mono">policy.yaml</code>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
               {clawbackDeals.map((d) => (
                 <li key={d.dealId} className="text-rose-800">
                   <span className="font-mono font-semibold">{d.dealId}</span>{" "}

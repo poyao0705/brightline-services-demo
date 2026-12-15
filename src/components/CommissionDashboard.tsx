@@ -11,6 +11,7 @@ import type { XeroPayRunPreview } from "@/domain/types";
 import type {
   ResolveExceptionInput,
   RunView,
+  UpdateDealSplitInput,
 } from "@/services/commission-service";
 import { KarenView } from "./KarenView";
 import { MarkView } from "./MarkView";
@@ -220,6 +221,17 @@ export function CommissionDashboard({
                 method: "PATCH",
                 body: JSON.stringify(payload),
               });
+            }}
+            onUpdateDealSplit={async (
+              dealId: string,
+              payload: UpdateDealSplitInput,
+            ) => {
+              return (
+                (await callApi(`/api/deals/${dealId}/split`, {
+                  method: "PATCH",
+                  body: JSON.stringify(payload),
+                })) !== null
+              );
             }}
             onSubmitToMark={async () => {
               if (!view.run) return;

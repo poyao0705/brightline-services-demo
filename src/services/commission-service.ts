@@ -94,6 +94,13 @@ export const ResolveExceptionSchema = z.discriminatedUnion("action", [
 
 export type ResolveExceptionInput = z.infer<typeof ResolveExceptionSchema>;
 
+export const UpdateDealSplitSchema = z.object({
+  ownerSplitPct: z.number().int().min(0).max(100),
+  note: z.string().optional(),
+});
+
+export type UpdateDealSplitInput = z.infer<typeof UpdateDealSplitSchema>;
+
 export const TransitionRunStatusSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("SUBMIT_TO_MARK") }),
   z.object({ action: z.literal("MARK_APPROVE") }),
@@ -144,6 +151,7 @@ export interface CommissionService {
   getCurrentRunView(): RunView;
   syncMonthlyRun(): RunView;
   resolveException(exceptionId: string, payload: ResolveExceptionInput): RunView;
+  updateDealSplit(dealId: string, payload: UpdateDealSplitInput): RunView;
   recalculateRun(runId: string): RunView;
   transitionRunStatus(
     runId: string,
@@ -877,6 +885,44 @@ export function createCommissionService(
     return getCurrentRunView();
   }
 
+  function updateDealSplit(
+    dealId: string,
+    payload: UpdateDealSplitInput,
+  ): RunView {
+    const parsed = UpdateDealSplitSchema.parse(payload);
+    db.transaction(() => {
+      const run = ensureDraftRun(DEFAULT_RUN_ID);
+      const deal = db
+        .select()
+        .from(deals)
+        .where(eq(deals.dealId, dealId))
+        .get();
+      if (!deal) {
+        throw new CommissionServiceError(`Deal ${dealId} not found`, 404);
+      }
+      if (!deal.coOwnerStaffId) {
+        throw new CommissionServiceError(
+          `Deal ${dealId} has no co-owner and cannot be split`,
+          400,
+        );
+      }
+
+      db.update(deals)
+        .set({
+          ownerSplitPct: parsed.ownerSplitPct,
+          splitConfirmed: 1,
+          splitNote:
+            parsed.note?.trim() ||
+            `Updated to ${parsed.ownerSplitPct}/${100 - parsed.ownerSplitPct} by Finance`,
+        })
+        .where(eq(deals.dealId, dealId))
+        .run();
+
+      persistCalculation(run.runId, run.periodMonth);
+    });
+    return getCurrentRunView();
+  }
+
   function recalculateRun(runId: string): RunView {
     db.transaction(() => {
       const run = ensureDraftRun(runId);
@@ -1027,6 +1073,7 @@ export function createCommissionService(
     getCurrentRunView,
     syncMonthlyRun,
     resolveException,
+    updateDealSplit,
     recalculateRun,
     transitionRunStatus,
     exportXeroRun,

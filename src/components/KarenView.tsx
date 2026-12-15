@@ -14,16 +14,19 @@ import {
   MessageSquareWarning,
   RefreshCw,
   Send,
+  SlidersHorizontal,
   Sparkles,
   UploadCloud,
 } from "lucide-react";
 import type {
+  DealRecord,
   RunExceptionRecord,
   SalesRep,
 } from "@/domain/types";
 import type {
   ResolveExceptionInput,
   RunView,
+  UpdateDealSplitInput,
 } from "@/services/commission-service";
 import { formatAud, formatRatePct, formatWholeAud } from "./format";
 
@@ -36,6 +39,10 @@ interface KarenViewProps {
     exceptionId: string,
     payload: ResolveExceptionInput,
   ) => Promise<void>;
+  onUpdateDealSplit: (
+    dealId: string,
+    payload: UpdateDealSplitInput,
+  ) => Promise<boolean>;
   onSubmitToMark: () => Promise<void>;
   onOpenXeroPreview: () => Promise<void>;
 }
@@ -309,11 +316,17 @@ export function KarenView({
   onSync,
   onRecalculate,
   onResolveException,
+  onUpdateDealSplit,
   onSubmitToMark,
   onOpenXeroPreview,
 }: KarenViewProps) {
   const [expandedStaffId, setExpandedStaffId] = useState<string | null>(null);
   const [showAuditLog, setShowAuditLog] = useState(false);
+  const [editingSplitDealId, setEditingSplitDealId] = useState<string | null>(
+    null,
+  );
+  const [splitPctDraft, setSplitPctDraft] = useState<number>(60);
+  const [splitNoteDraft, setSplitNoteDraft] = useState<string>("");
 
   if (!view.run) {
     return (
@@ -399,6 +412,9 @@ export function KarenView({
   );
   const auditItems = view.exceptions.filter(
     (e) => e.severity === "AUTO_CLEANED" || e.status !== "OPEN",
+  );
+  const dealById = new Map<string, DealRecord>(
+    view.deals.map((d) => [d.dealId, d]),
   );
 
   return (
@@ -600,8 +616,9 @@ export function KarenView({
             <p className="text-xs text-slate-500">
               Click any rep row to inspect their immutable{" "}
               <code className="font-mono">COMMISSION_CALC_LOG</code> breakdown.
-              All split ratios follow{" "}
-              <code className="font-mono">config/policy.yaml</code>.
+              Co-owned deals default to{" "}
+              <code className="font-mono">config/policy.yaml</code> (with manual
+              Finance override if needed in DRAFT).
             </p>
           </div>
           {isDraft && (
@@ -664,6 +681,30 @@ export function KarenView({
                       setExpandedStaffId(isExpanded ? null : rep.staffId)
                     }
                     repLogs={repLogs}
+                    dealById={dealById}
+                    policyDefaultSplitPct={view.policy.splits.defaultOwnerPct}
+                    isDraft={isDraft}
+                    busy={busy}
+                    editingSplitDealId={editingSplitDealId}
+                    setEditingSplitDealId={(dealId, currentPct, currentNote) => {
+                      setEditingSplitDealId(dealId);
+                      setSplitPctDraft(currentPct);
+                      setSplitNoteDraft(currentNote ?? "");
+                    }}
+                    splitPctDraft={splitPctDraft}
+                    setSplitPctDraft={setSplitPctDraft}
+                    splitNoteDraft={splitNoteDraft}
+                    setSplitNoteDraft={setSplitNoteDraft}
+                    onSaveSplit={async (dealId) => {
+                      const ok = await onUpdateDealSplit(dealId, {
+                        ownerSplitPct: splitPctDraft,
+                        note:
+                          splitNoteDraft.trim() ||
+                          `Manual ${splitPctDraft}/${100 - splitPctDraft} override by Karen`,
+                      });
+                      if (ok) setEditingSplitDealId(null);
+                    }}
+                    onCancelSplit={() => setEditingSplitDealId(null)}
                   />
                 );
               })}
@@ -747,11 +788,39 @@ function FragmentRow({
   isExpanded,
   onToggle,
   repLogs,
+  dealById,
+  policyDefaultSplitPct,
+  isDraft,
+  busy,
+  editingSplitDealId,
+  setEditingSplitDealId,
+  splitPctDraft,
+  setSplitPctDraft,
+  splitNoteDraft,
+  setSplitNoteDraft,
+  onSaveSplit,
+  onCancelSplit,
 }: {
   rep: RunView["summaries"][number];
   isExpanded: boolean;
   onToggle: () => void;
   repLogs: RunView["logs"];
+  dealById: Map<string, DealRecord>;
+  policyDefaultSplitPct: number;
+  isDraft: boolean;
+  busy: boolean;
+  editingSplitDealId: string | null;
+  setEditingSplitDealId: (
+    dealId: string,
+    currentPct: number,
+    currentNote: string | null,
+  ) => void;
+  splitPctDraft: number;
+  setSplitPctDraft: (v: number) => void;
+  splitNoteDraft: string;
+  setSplitNoteDraft: (v: string) => void;
+  onSaveSplit: (dealId: string) => Promise<void>;
+  onCancelSplit: () => void;
 }) {
   return (
     <>
@@ -858,61 +927,129 @@ function FragmentRow({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {repLogs.map((log) => (
-                      <tr key={log.logId}>
-                        <td className="px-3 py-2">
-                          <span className="font-mono font-semibold text-slate-800">
-                            {log.dealId}
-                          </span>{" "}
-                          <span className="text-slate-600">
-                            {log.clientName}
-                          </span>
-                          <div className="text-[11px] text-slate-400">
-                            Closed {log.closeDate}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2">
-                          <span
-                            className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${
-                              OUTCOME_BADGES[log.outcome] ?? ""
+                    {repLogs.map((log) => {
+                      const deal = dealById.get(log.dealId);
+                      const isSplitDeal = Boolean(deal?.coOwnerStaffId);
+                      const isEditingThis = editingSplitDealId === log.dealId;
+                      return (
+                        <tr key={log.logId}>
+                          <td className="px-3 py-2">
+                            <span className="font-mono font-semibold text-slate-800">
+                              {log.dealId}
+                            </span>{" "}
+                            <span className="text-slate-600">
+                              {log.clientName}
+                            </span>
+                            <div className="text-[11px] text-slate-400">
+                              Closed {log.closeDate}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${
+                                OUTCOME_BADGES[log.outcome] ?? ""
+                              }`}
+                            >
+                              {log.outcome}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {log.splitPctApplied}%
+                            {isDraft && isSplitDeal && !isEditingThis && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingSplitDealId(
+                                    log.dealId,
+                                    deal!.splitNote !== null
+                                      ? deal!.ownerSplitPct
+                                      : policyDefaultSplitPct,
+                                    deal!.splitNote,
+                                  );
+                                }}
+                                className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-indigo-600 hover:underline"
+                              >
+                                <SlidersHorizontal className="h-3 w-3" />
+                                Edit
+                              </button>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-700">
+                            {log.creditedValueCents > 0
+                              ? formatWholeAud(log.creditedValueCents)
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                            {log.appliedRate > 0
+                              ? formatRatePct(log.appliedRate)
+                              : "—"}
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-right font-semibold tabular-nums ${
+                              log.commissionAmountCents < 0
+                                ? "text-rose-600"
+                                : log.commissionAmountCents > 0
+                                  ? "text-emerald-700"
+                                  : "text-slate-400"
                             }`}
                           >
-                            {log.outcome}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">
-                          {log.splitPctApplied}%
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-slate-700">
-                          {log.creditedValueCents > 0
-                            ? formatWholeAud(log.creditedValueCents)
-                            : "—"}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-                          {log.appliedRate > 0
-                            ? formatRatePct(log.appliedRate)
-                            : "—"}
-                        </td>
-                        <td
-                          className={`px-3 py-2 text-right font-semibold tabular-nums ${
-                            log.commissionAmountCents < 0
-                              ? "text-rose-600"
-                              : log.commissionAmountCents > 0
-                                ? "text-emerald-700"
-                                : "text-slate-400"
-                          }`}
-                        >
-                          {log.commissionAmountCents !== 0
-                            ? formatAud(log.commissionAmountCents, {
-                                showSign: log.commissionAmountCents < 0,
-                              })
-                            : "$0.00"}
-                        </td>
-                        <td className="px-3 py-2 text-slate-600">
-                          {log.ruleReason}
-                        </td>
-                      </tr>
-                    ))}
+                            {log.commissionAmountCents !== 0
+                              ? formatAud(log.commissionAmountCents, {
+                                  showSign: log.commissionAmountCents < 0,
+                                })
+                              : "$0.00"}
+                          </td>
+                          <td className="px-3 py-2 text-slate-600">
+                            {log.ruleReason}
+                            {isEditingThis && deal && (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 p-2"
+                              >
+                                <label className="text-[11px] font-medium text-indigo-900">
+                                  Owner split %:
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    value={splitPctDraft}
+                                    onChange={(e) =>
+                                      setSplitPctDraft(Number(e.target.value))
+                                    }
+                                    className="ml-1.5 w-16 rounded border border-indigo-300 bg-white px-1.5 py-0.5 text-xs font-semibold"
+                                  />
+                                </label>
+                                <input
+                                  type="text"
+                                  value={splitNoteDraft}
+                                  onChange={(e) =>
+                                    setSplitNoteDraft(e.target.value)
+                                  }
+                                  placeholder="Audit note (e.g. Approved 60/40 exception)"
+                                  className="w-56 rounded border border-indigo-300 bg-white px-2 py-0.5 text-xs"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => onSaveSplit(deal.dealId)}
+                                  className="rounded bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                                >
+                                  Save &amp; Recalc
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={onCancelSplit}
+                                  className="rounded px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-200/70"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

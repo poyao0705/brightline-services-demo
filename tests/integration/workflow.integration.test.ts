@@ -137,6 +137,12 @@ describe("CommissionService workflow integration (SQLite :memory:)", () => {
         rate: 0.08,
       }),
     ).toThrowError(CommissionServiceError);
+    expect(() =>
+      service.updateDealSplit("BL-1051", {
+        ownerSplitPct: 60,
+        note: "Locked while pending Mark",
+      }),
+    ).toThrowError(CommissionServiceError);
 
     // Mark requests update -> returns to DRAFT with feedback
     const bounced = service.transitionRunStatus("RUN-2026-11", {
@@ -145,6 +151,18 @@ describe("CommissionService workflow integration (SQLite :memory:)", () => {
     });
     expect(bounced.run?.status).toBe("DRAFT");
     expect(bounced.run?.markFeedback).toContain("BL-0987");
+
+    // Karen can still manually edit a split in DRAFT (BL-1051 -> 60/40: Tom +$208 = $5,808, Mei -$208 = $3,464)
+    const afterSplit = service.updateDealSplit("BL-1051", {
+      ownerSplitPct: 60,
+      note: "Manual override approved by Finance",
+    });
+    expect(
+      afterSplit.summaries.find((s) => s.payrollName === "Tom Burke")?.netPayoutCents,
+    ).toBe(580_800);
+    expect(
+      afterSplit.summaries.find((s) => s.payrollName === "Mei Tan")?.netPayoutCents,
+    ).toBe(346_400);
 
     // Karen updates BL-0987 clawback rate to 8% (-$1,280 instead of -$800 -> Jack $1,845 - $1,280 = $565)
     const afterClawback = service.resolveException(clawbackWarn.exceptionId, {
