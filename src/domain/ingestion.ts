@@ -409,8 +409,11 @@ export function ingestMonthlySources(
       }
     }
 
-    // Date swap detection
-    if (policy.validation.detectDateSwap && suspectedSwapIsoDate) {
+    // Date swap detection — hold out of payouts until Finance verifies date
+    const heldForDateSwap = Boolean(
+      policy.validation.detectDateSwap && suspectedSwapIsoDate,
+    );
+    if (heldForDateSwap) {
       exceptions.push({
         exceptionId: nextExId("EXC"),
         severity: "WARNING",
@@ -444,8 +447,10 @@ export function ingestMonthlySources(
       stage,
       cancelledDate: null,
       clawbackRateOverride: null,
-      isExcluded: false,
-      exclusionReason: null,
+      isExcluded: heldForDateSwap,
+      exclusionReason: heldForDateSwap
+        ? `Close date ${closeDate} flagged as suspected DD/MM date swap — held pending Finance verification`
+        : null,
     });
 
     if (matchedInvoice && stage === "Closed Won") {
