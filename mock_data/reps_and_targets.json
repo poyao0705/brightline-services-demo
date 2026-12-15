@@ -1,0 +1,123 @@
+{
+  "reps": [
+    {
+      "staffId": "REP-01",
+      "workEmail": "samuel.lee@brightline.com.au",
+      "payrollName": "Samuel Lee",
+      "aliases": ["Samuel Lee", "Sam Lee", "Lee, Sam"],
+      "hubspotOwnerId": "hs-owner-01",
+      "xeroEmployeeId": "xero-emp-01",
+      "slackUserId": "U01SAMUEL"
+    },
+    {
+      "staffId": "REP-02",
+      "workEmail": "priya.shah@brightline.com.au",
+      "payrollName": "Priya Shah",
+      "aliases": ["Priya Shah"],
+      "hubspotOwnerId": "hs-owner-02",
+      "xeroEmployeeId": "xero-emp-02",
+      "slackUserId": "U02PRIYA"
+    },
+    {
+      "staffId": "REP-03",
+      "workEmail": "tom.burke@brightline.com.au",
+      "payrollName": "Tom Burke",
+      "aliases": ["Tom Burke"],
+      "hubspotOwnerId": "hs-owner-03",
+      "xeroEmployeeId": "xero-emp-03",
+      "slackUserId": "U03TOM"
+    },
+    {
+      "staffId": "REP-04",
+      "workEmail": "aisha.khan@brightline.com.au",
+      "payrollName": "Aisha Khan",
+      "aliases": ["Aisha Khan"],
+      "hubspotOwnerId": "hs-owner-04",
+      "xeroEmployeeId": "xero-emp-04",
+      "slackUserId": "U04AISHA"
+    },
+    {
+      "staffId": "REP-05",
+      "workEmail": "jack.reid@brightline.com.au",
+      "payrollName": "Jack Reid",
+      "aliases": ["Jack Reid"],
+      "hubspotOwnerId": "hs-owner-05",
+      "xeroEmployeeId": "xero-emp-05",
+      "slackUserId": "U05JACK"
+    },
+    {
+      "staffId": "REP-06",
+      "workEmail": "mei.tan@brightline.com.au",
+      "payrollName": "Mei Tan",
+      "aliases": ["Mei Tan"],
+      "hubspotOwnerId": "hs-owner-06",
+      "xeroEmployeeId": "xero-emp-06",
+      "slackUserId": "U06MEI"
+    }
+  ],
+  "targets": [
+    {
+      "targetId": "TGT-REP01-FY27",
+      "staffId": "REP-01",
+      "team": "SMB",
+      "monthlyTargetCents": 4000000,
+      "effectiveFrom": "2026-07-01",
+      "effectiveTo": null,
+      "note": null
+    },
+    {
+      "targetId": "TGT-REP02-SMB",
+      "staffId": "REP-02",
+      "team": "SMB",
+      "monthlyTargetCents": 4000000,
+      "effectiveFrom": "2026-07-01",
+      "effectiveTo": "2026-09-30",
+      "note": "Initial FY27 SMB target before move to Enterprise"
+    },
+    {
+      "targetId": "TGT-REP02-ENT",
+      "staffId": "REP-02",
+      "team": "Enterprise",
+      "monthlyTargetCents": 8000000,
+      "effectiveFrom": "2026-10-01",
+      "effectiveTo": null,
+      "note": "Moved from SMB on 1 Oct"
+    },
+    {
+      "targetId": "TGT-REP03-FY27",
+      "staffId": "REP-03",
+      "team": "SMB",
+      "monthlyTargetCents": 4000000,
+      "effectiveFrom": "2026-07-01",
+      "effectiveTo": null,
+      "note": null
+    },
+    {
+      "targetId": "TGT-REP04-FY27",
+      "staffId": "REP-04",
+      "team": "Enterprise",
+      "monthlyTargetCents": 8000000,
+      "effectiveFrom": "2026-07-01",
+      "effectiveTo": null,
+      "note": null
+    },
+    {
+      "targetId": "TGT-REP05-FY27",
+      "staffId": "REP-05",
+      "team": "SMB",
+      "monthlyTargetCents": 4000000,
+      "effectiveFrom": "2026-07-01",
+      "effectiveTo": null,
+      "note": null
+    },
+    {
+      "targetId": "TGT-REP06-FY27",
+      "staffId": "REP-06",
+      "team": "SMB",
+      "monthlyTargetCents": 4000000,
+      "effectiveFrom": "2026-07-01",
+      "effectiveTo": null,
+      "note": null
+    }
+  ]
+}

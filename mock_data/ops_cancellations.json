@@ -1,0 +1,11 @@
+[
+  {
+    "dealId": "BL-0987",
+    "clientName": "Westend Gyms",
+    "ownerName": "Jack Reid",
+    "closeDate": "02/09/2026",
+    "valueDollars": "$16,000",
+    "cancelledDate": "2026-11-20",
+    "detail": "Client cancelled 20/11/2026"
+  }
+]

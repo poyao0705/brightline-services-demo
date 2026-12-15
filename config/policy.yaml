@@ -1,0 +1,29 @@
+version: "FY27-v1"
+effective_from: "2026-07-01"
+currency: "AUD"
+
+rates:
+  base: 0.05
+  accelerator: 0.08
+
+team_targets_dollars:
+  SMB: 40000
+  Enterprise: 80000
+
+splits:
+  default_owner_pct: 50
+  warn_when_unconfirmed: true
+
+payment:
+  eligible_invoice_statuses:
+    - "Paid"
+  rollover_attainment: "cash_basis"
+
+clawback:
+  window_days: 90
+  default_rate: 0.05
+  reduce_attainment: false
+
+validation:
+  detect_duplicates: true
+  detect_date_swap: true
